@@ -1,0 +1,11 @@
+<resources>
+    <color name="brand_black">#07030F</color>
+    <style name="Theme.AdrielMusic" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/brand_black</item>
+    </style>
+    <style name="Theme.AdrielMusic.Splash" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/brand_black</item>
+        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
+        <item name="postSplashScreenTheme">@style/Theme.AdrielMusic</item>
+    </style>
+</resources>

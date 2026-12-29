@@ -1,0 +1,449 @@
+{
+ "metadata": {
+  "identifier": "rest037-kay_grove_-_samba_440-night_walk",
+  "title": "[rest037] Kay Grove - Samba 440 /Night Walk",
+  "licenseurl": "http://creativecommons.org/licenses/by-nc-nd/3.0/"
+ },
+ "files": [
+  {
+   "name": "__ia_thumb.jpg",
+   "size": "6082",
+   "format": "Item Tile"
+  },
+  {
+   "name": "rest037-01-kay_grove_-_samba440.afpk",
+   "format": "Columbia Peaks",
+   "original": "rest037-01-kay_grove_-_samba440.mp3",
+   "size": "84368"
+  },
+  {
+   "name": "rest037-01-kay_grove_-_samba440.mp3",
+   "format": "VBR MP3",
+   "title": "Samba 440",
+   "album": "[rest037] Samba 440/Night Walk",
+   "track": "01",
+   "size": "15515648",
+   "length": "387.89",
+   "artist": "Kay Grove"
+  },
+  {
+   "name": "rest037-01-kay_grove_-_samba440.ogg",
+   "format": "Ogg Vorbis",
+   "original": "rest037-01-kay_grove_-_samba440.mp3",
+   "size": "5429579",
+   "length": "387.5"
+  },
+  {
+   "name": "rest037-01-kay_grove_-_samba440.png",
+   "format": "PNG",
+   "original": "rest037-01-kay_grove_-_samba440.mp3",
+   "size": "8500"
+  },
+  {
+   "name": "rest037-01-kay_grove_-_samba440_64kb.mp3",
+   "title": "Samba 440",
+   "album": "[rest037] Samba 440/Night Walk",
+   "track": "01",
+   "length": "06:27",
+   "format": "64Kbps MP3",
+   "original": "rest037-01-kay_grove_-_samba440.mp3",
+   "size": "3103682"
+  },
+  {
+   "name": "rest037-01-kay_grove_-_samba440_esshigh.json.gz",
+   "format": "Essentia High GZ",
+   "original": "rest037-01-kay_grove_-_samba440_esslow.json.gz",
+   "size": "2015"
+  },
+  {
+   "name": "rest037-01-kay_grove_-_samba440_esslow.json.gz",
+   "format": "Essentia Low GZ",
+   "original": "rest037-01-kay_grove_-_samba440.mp3",
+   "size": "25696"
+  },
+  {
+   "name": "rest037-01-kay_grove_-_samba440_spectrogram.png",
+   "format": "Spectrogram",
+   "original": "rest037-01-kay_grove_-_samba440.mp3",
+   "size": "232675"
+  },
+  {
+   "name": "rest037-01-kay_grove_-_samba440_vbr.mp3",
+   "title": "Samba 440",
+   "album": "[rest037] Samba 440/Night Walk",
+   "track": "01",
+   "length": "06:27",
+   "format": "VBR MP3",
+   "original": "rest037-01-kay_grove_-_samba440.mp3",
+   "size": "9405344"
+  },
+  {
+   "name": "rest037-01-kay_grove_-_samba440_vbr.png",
+   "format": "PNG",
+   "original": "rest037-01-kay_grove_-_samba440_vbr.mp3",
+   "size": "8455"
+  },
+  {
+   "name": "rest037-02-kay_grove_-_samba440_deymares_african_samba_remix.afpk",
+   "format": "Columbia Peaks",
+   "original": "rest037-02-kay_grove_-_samba440_deymares_african_samba_remix.mp3",
+   "size": "83912"
+  },
+  {
+   "name": "rest037-02-kay_grove_-_samba440_deymares_african_samba_remix.mp3",
+   "format": "VBR MP3",
+   "title": "Samba 440 (Deymare's African Samba Remix)",
+   "album": "[rest037] Samba 440/Night Walk",
+   "track": "02",
+   "size": "17924096",
+   "length": "448.05",
+   "artist": "Kay Grove"
+  },
+  {
+   "name": "rest037-02-kay_grove_-_samba440_deymares_african_samba_remix.ogg",
+   "format": "Ogg Vorbis",
+   "original": "rest037-02-kay_grove_-_samba440_deymares_african_samba_remix.mp3",
+   "size": "6821363",
+   "length": "447.8"
+  },
+  {
+   "name": "rest037-02-kay_grove_-_samba440_deymares_african_samba_remix.png",
+   "format": "PNG",
+   "original": "rest037-02-kay_grove_-_samba440_deymares_african_samba_remix.mp3",
+   "size": "4547"
+  },
+  {
+   "name": "rest037-02-kay_grove_-_samba440_deymares_african_samba_remix_64kb.mp3",
+   "title": "Samba 440 (Deymare's African Samba Remix)",
+   "album": "[rest037] Samba 440/Night Walk",
+   "track": "02",
+   "length": "07:28",
+   "format": "64Kbps MP3",
+   "original": "rest037-02-kay_grove_-_samba440_deymares_african_samba_remix.mp3",
+   "size": "3585538"
+  },
+  {
+   "name": "rest037-02-kay_grove_-_samba440_deymares_african_samba_remix_esshigh.json.gz",
+   "format": "Essentia High GZ",
+   "original": "rest037-02-kay_grove_-_samba440_deymares_african_samba_remix_esslow.json.gz",
+   "size": "2062"
+  },
+  {
+   "name": "rest037-02-kay_grove_-_samba440_deymares_african_samba_remix_esslow.json.gz",
+   "format": "Essentia Low GZ",
+   "original": "rest037-02-kay_grove_-_samba440_deymares_african_samba_remix.mp3",
+   "size": "26394"
+  },
+  {
+   "name": "rest037-02-kay_grove_-_samba440_deymares_african_samba_remix_spectrogram.png",
+   "format": "Spectrogram",
+   "original": "rest037-02-kay_grove_-_samba440_deymares_african_samba_remix.mp3",
+   "size": "261565"
+  },
+  {
+   "name": "rest037-02-kay_grove_-_samba440_deymares_african_samba_remix_vbr.mp3",
+   "title": "Samba 440 (Deymare's African Samba Remix)",
+   "album": "[rest037] Samba 440/Night Walk",
+   "track": "02",
+   "length": "07:28",
+   "format": "VBR MP3",
+   "original": "rest037-02-kay_grove_-_samba440_deymares_african_samba_remix.mp3",
+   "size": "11398699"
+  },
+  {
+   "name": "rest037-02-kay_grove_-_samba440_deymares_african_samba_remix_vbr.png",
+   "format": "PNG",
+   "original": "rest037-02-kay_grove_-_samba440_deymares_african_samba_remix_vbr.mp3",
+   "size": "4862"
+  },
+  {
+   "name": "rest037-03-kay_grove_-_night_walk.afpk",
+   "format": "Columbia Peaks",
+   "original": "rest037-03-kay_grove_-_night_walk.mp3",
+   "size": "109912"
+  },
+  {
+   "name": "rest037-03-kay_grove_-_night_walk.mp3",
+   "format": "VBR MP3",
+   "title": "Night Walk",
+   "album": "[rest037] Samba 440/Night Walk",
+   "track": "03",
+   "size": "20854784",
+   "length": "521.36",
+   "artist": "Kay Grove"
+  },
+  {
+   "name": "rest037-03-kay_grove_-_night_walk.ogg",
+   "format": "Ogg Vorbis",
+   "original": "rest037-03-kay_grove_-_night_walk.mp3",
+   "size": "6970802",
+   "length": "521.38"
+  },
+  {
+   "name": "rest037-03-kay_grove_-_night_walk.png",
+   "format": "PNG",
+   "original": "rest037-03-kay_grove_-_night_walk.mp3",
+   "size": "3272"
+  },
+  {
+   "name": "rest037-03-kay_grove_-_night_walk_64kb.mp3",
+   "title": "Night Walk",
+   "album": "[rest037] Samba 440/Night Walk",
+   "track": "03",
+   "length": "08:41",
+   "format": "64Kbps MP3",
+   "original": "rest037-03-kay_grove_-_night_walk.mp3",
+   "size": "4174912"
+  },
+  {
+   "name": "rest037-03-kay_grove_-_night_walk_esshigh.json.gz",
+   "format": "Essentia High GZ",
+   "original": "rest037-03-kay_grove_-_night_walk_esslow.json.gz",
+   "size": "2010"
+  },
+  {
+   "name": "rest037-03-kay_grove_-_night_walk_esslow.json.gz",
+   "format": "Essentia Low GZ",
+   "original": "rest037-03-kay_grove_-_night_walk.mp3",
+   "size": "28187"
+  },
+  {
+   "name": "rest037-03-kay_grove_-_night_walk_spectrogram.png",
+   "format": "Spectrogram",
+   "original": "rest037-03-kay_grove_-_night_walk.mp3",
+   "size": "235466"
+  },
+  {
+   "name": "rest037-03-kay_grove_-_night_walk_vbr.mp3",
+   "title": "Night Walk",
+   "album": "[rest037] Samba 440/Night Walk",
+   "track": "03",
+   "length": "08:41",
+   "format": "VBR MP3",
+   "original": "rest037-03-kay_grove_-_night_walk.mp3",
+   "size": "10509683"
+  },
+  {
+   "name": "rest037-03-kay_grove_-_night_walk_vbr.png",
+   "format": "PNG",
+   "original": "rest037-03-kay_grove_-_night_walk_vbr.mp3",
+   "size": "3847"
+  },
+  {
+   "name": "rest037-04-kay_grove_-_coffetalk.afpk",
+   "format": "Columbia Peaks",
+   "original": "rest037-04-kay_grove_-_coffetalk.mp3",
+   "size": "68056"
+  },
+  {
+   "name": "rest037-04-kay_grove_-_coffetalk.mp3",
+   "format": "VBR MP3",
+   "title": "Coffeetalk",
+   "album": "[rest037] Samba 440/Night Walk",
+   "track": "04",
+   "size": "15677440",
+   "length": "391.93",
+   "artist": "Kay Grove"
+  },
+  {
+   "name": "rest037-04-kay_grove_-_coffetalk.ogg",
+   "format": "Ogg Vorbis",
+   "original": "rest037-04-kay_grove_-_coffetalk.mp3",
+   "size": "5658522",
+   "length": "391.88"
+  },
+  {
+   "name": "rest037-04-kay_grove_-_coffetalk.png",
+   "format": "PNG",
+   "original": "rest037-04-kay_grove_-_coffetalk.mp3",
+   "size": "5394"
+  },
+  {
+   "name": "rest037-04-kay_grove_-_coffetalk_64kb.mp3",
+   "title": "Coffeetalk",
+   "album": "[rest037] Samba 440/Night Walk",
+   "track": "04",
+   "length": "06:32",
+   "format": "64Kbps MP3",
+   "original": "rest037-04-kay_grove_-_coffetalk.mp3",
+   "size": "3138582"
+  },
+  {
+   "name": "rest037-04-kay_grove_-_coffetalk_esshigh.json.gz",
+   "format": "Essentia High GZ",
+   "original": "rest037-04-kay_grove_-_coffetalk_esslow.json.gz",
+   "size": "2016"
+  },
+  {
+   "name": "rest037-04-kay_grove_-_coffetalk_esslow.json.gz",
+   "format": "Essentia Low GZ",
+   "original": "rest037-04-kay_grove_-_coffetalk.mp3",
+   "size": "26392"
+  },
+  {
+   "name": "rest037-04-kay_grove_-_coffetalk_spectrogram.png",
+   "format": "Spectrogram",
+   "original": "rest037-04-kay_grove_-_coffetalk.mp3",
+   "size": "278512"
+  },
+  {
+   "name": "rest037-04-kay_grove_-_coffetalk_vbr.mp3",
+   "title": "Coffeetalk",
+   "album": "[rest037] Samba 440/Night Walk",
+   "track": "04",
+   "length": "06:32",
+   "format": "VBR MP3",
+   "original": "rest037-04-kay_grove_-_coffetalk.mp3",
+   "size": "9325860"
+  },
+  {
+   "name": "rest037-04-kay_grove_-_coffetalk_vbr.png",
+   "format": "PNG",
+   "original": "rest037-04-kay_grove_-_coffetalk_vbr.mp3",
+   "size": "5317"
+  },
+  {
+   "name": "rest037-05-kay_grove_-_night_walk_2loop_free_mind_dub.afpk",
+   "format": "Columbia Peaks",
+   "original": "rest037-05-kay_grove_-_night_walk_2loop_free_mind_dub.mp3",
+   "size": "68256"
+  },
+  {
+   "name": "rest037-05-kay_grove_-_night_walk_2loop_free_mind_dub.mp3",
+   "format": "VBR MP3",
+   "title": "Night Walk (2loop Free Mind Dub)",
+   "album": "[rest037] Samba 440/Night Walk",
+   "track": "05",
+   "size": "18343936",
+   "length": "458.59",
+   "artist": "Kay Grove"
+  },
+  {
+   "name": "rest037-05-kay_grove_-_night_walk_2loop_free_mind_dub.ogg",
+   "format": "Ogg Vorbis",
+   "original": "rest037-05-kay_grove_-_night_walk_2loop_free_mind_dub.mp3",
+   "size": "6001002",
+   "length": "458.23"
+  },
+  {
+   "name": "rest037-05-kay_grove_-_night_walk_2loop_free_mind_dub.png",
+   "format": "PNG",
+   "original": "rest037-05-kay_grove_-_night_walk_2loop_free_mind_dub.mp3",
+   "size": "6718"
+  },
+  {
+   "name": "rest037-05-kay_grove_-_night_walk_2loop_free_mind_dub_64kb.mp3",
+   "title": "Night Walk (2loop Free Mind Dub)",
+   "album": "[rest037] Samba 440/Night Walk",
+   "track": "05",
+   "length": "07:38",
+   "format": "64Kbps MP3",
+   "original": "rest037-05-kay_grove_-_night_walk_2loop_free_mind_dub.mp3",
+   "size": "3669539"
+  },
+  {
+   "name": "rest037-05-kay_grove_-_night_walk_2loop_free_mind_dub_esshigh.json.gz",
+   "format": "Essentia High GZ",
+   "original": "rest037-05-kay_grove_-_night_walk_2loop_free_mind_dub_esslow.json.gz",
+   "size": "2069"
+  },
+  {
+   "name": "rest037-05-kay_grove_-_night_walk_2loop_free_mind_dub_esslow.json.gz",
+   "format": "Essentia Low GZ",
+   "original": "rest037-05-kay_grove_-_night_walk_2loop_free_mind_dub.mp3",
+   "size": "26985"
+  },
+  {
+   "name": "rest037-05-kay_grove_-_night_walk_2loop_free_mind_dub_spectrogram.png",
+   "format": "Spectrogram",
+   "original": "rest037-05-kay_grove_-_night_walk_2loop_free_mind_dub.mp3",
+   "size": "292549"
+  },
+  {
+   "name": "rest037-05-kay_grove_-_night_walk_2loop_free_mind_dub_vbr.mp3",
+   "title": "Night Walk (2loop Free Mind Dub)",
+   "album": "[rest037] Samba 440/Night Walk",
+   "track": "05",
+   "length": "07:38",
+   "format": "VBR MP3",
+   "original": "rest037-05-kay_grove_-_night_walk_2loop_free_mind_dub.mp3",
+   "size": "11997915"
+  },
+  {
+   "name": "rest037-05-kay_grove_-_night_walk_2loop_free_mind_dub_vbr.png",
+   "format": "PNG",
+   "original": "rest037-05-kay_grove_-_night_walk_2loop_free_mind_dub_vbr.mp3",
+   "size": "6813"
+  },
+  {
+   "name": "rest037-kay_grove_-_samba_440-night_walk_64kb.m3u",
+   "format": "64kbps M3U",
+   "original": "rest037-05-kay_grove_-_night_walk_2loop_free_mind_dub_64kb.mp3",
+   "size": "624"
+  },
+  {
+   "name": "rest037-kay_grove_-_samba_440-night_walk_64kb_mp3.zip",
+   "format": "ZIP",
+   "original": "rest037-05-kay_grove_-_night_walk_2loop_free_mind_dub_64kb.mp3",
+   "size": "17673333",
+   "length": "2209.16"
+  },
+  {
+   "name": "rest037-kay_grove_-_samba_440-night_walk_archive.torrent",
+   "size": "20505",
+   "format": "Archive BitTorrent"
+  },
+  {
+   "name": "rest037-kay_grove_-_samba_440-night_walk_files.xml",
+   "format": "Metadata"
+  },
+  {
+   "name": "rest037-kay_grove_-_samba_440-night_walk_meta.xml",
+   "format": "Metadata",
+   "size": "1490"
+  },
+  {
+   "name": "rest037-kay_grove_-_samba_440-night_walk_vbr.m3u",
+   "format": "VBR M3U",
+   "original": "rest037-05-kay_grove_-_night_walk_2loop_free_mind_dub_vbr.mp3",
+   "size": "619"
+  },
+  {
+   "name": "rest037-kay_grove_-_samba_440-night_walk_vbr_mp3.zip",
+   "format": "ZIP",
+   "original": "rest037-05-kay_grove_-_night_walk_2loop_free_mind_dub_vbr.mp3",
+   "size": "52638571",
+   "length": "13159.64"
+  },
+  {
+   "name": "rest037.jpg",
+   "format": "JPEG",
+   "title": "Cover Small",
+   "size": "3550"
+  },
+  {
+   "name": "rest037.m3u",
+   "format": "M3U",
+   "title": "m3u",
+   "size": "480"
+  },
+  {
+   "name": "rest037_large.jpg",
+   "format": "JPEG",
+   "title": "Cover Large",
+   "size": "629187"
+  },
+  {
+   "name": "rest037_large_thumb.jpg",
+   "format": "JPEG Thumb",
+   "original": "rest037_large.jpg",
+   "size": "3681"
+  },
+  {
+   "name": "rest037_thumb.jpg",
+   "format": "JPEG Thumb",
+   "original": "rest037.jpg",
+   "size": "2889"
+  }
+ ]
+}

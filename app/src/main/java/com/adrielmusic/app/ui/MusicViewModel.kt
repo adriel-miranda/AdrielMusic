@@ -1,0 +1,570 @@
+package com.adrielmusic.app.ui
+
+import kotlinx.coroutines.flow.onEach
+import com.adrielmusic.app.playback.RingtoneMaker
+import com.adrielmusic.app.data.SongEdit
+import com.adrielmusic.app.data.RestoredBackup
+import com.adrielmusic.app.data.goals
+import com.adrielmusic.app.data.Goals
+import com.adrielmusic.app.data.BackupException
+import androidx.annotation.RequiresApi
+import com.adrielmusic.app.data.parseLrc
+import com.adrielmusic.app.online.LyricsTranslation
+import com.adrielmusic.app.online.LyricsTranslator
+import com.adrielmusic.app.online.packed
+import com.adrielmusic.app.online.unpackVerses
+import android.app.Application
+import android.net.Uri
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.adrielmusic.app.AdrielMusicApp
+import com.adrielmusic.app.data.Album
+import com.adrielmusic.app.data.Artist
+import com.adrielmusic.app.data.ImportResult
+import com.adrielmusic.app.data.ListEntry
+import com.adrielmusic.app.data.ListeningYear
+import com.adrielmusic.app.data.Lyrics
+import com.adrielmusic.app.data.Playlist
+import com.adrielmusic.app.data.Settings
+import com.adrielmusic.app.data.Song
+import com.adrielmusic.app.data.SongList
+import com.adrielmusic.app.data.SongSort
+import com.adrielmusic.app.data.TopSong
+import com.adrielmusic.app.data.albumKey
+import com.adrielmusic.app.data.listeningYears
+import com.adrielmusic.app.online.DownloadRequest
+import com.adrielmusic.app.online.OnlineSearch
+import com.adrielmusic.app.playback.PlayerConnection
+import com.adrielmusic.app.online.Spotify
+import com.adrielmusic.app.online.SpotifyException
+import com.adrielmusic.app.online.LyricsSearch
+import com.adrielmusic.app.online.OnlineTrack
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import java.text.Collator
+import java.text.Normalizer
+import java.util.Locale
+
+/** Tudo o que as telas mostram sobre a biblioteca. */
+data class Library(
+    val songs: List<Song> = emptyList(),
+    val artists: List<Artist> = emptyList(),
+    val albums: List<Album> = emptyList(),
+    val favorites: List<Song> = emptyList(),
+    val recentlyPlayed: List<Song> = emptyList(),
+    val recentlyAdded: List<Song> = emptyList(),
+    /** Álbuns ouvidos por último, para os atalhos do início. */
+    val recentAlbums: List<Album> = emptyList(),
+    val byId: Map<Long, Song> = emptyMap(),
+    val loaded: Boolean = false,
+)
+
+class MusicViewModel(application: Application) : AndroidViewModel(application) {
+    private val app = application as AdrielMusicApp
+    private val repository = app.repository
+    private val messageChannel = Channel<String>(Channel.BUFFERED)
+    val messages = messageChannel.receiveAsFlow()
+
+    val settings = app.settings.settings
+    val importProgress = repository.importProgress
+    val missing = repository.missing
+    private var lastSync = 0L
+
+    val library: StateFlow<Library> =
+        combine(repository.dao.observeSongs(), settings.map { it.sort }) { songs, sort -> buildLibrary(songs, sort) }
+            .flowOn(Dispatchers.Default)
+            .stateIn(viewModelScope, SharingStarted.Eagerly, Library())
+
+    val playlists = repository.dao.observePlaylists()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val player = PlayerConnection(application) { id ->
+        val title = library.value.byId[id]?.title
+        say(if (title != null) "Não foi possível tocar “$title”. O arquivo pode ter sido movido ou apagado."
+            else "Não foi possível tocar esta música.")
+    }
+
+    /** Músicas das listas importadas que ainda não estão no celular, por playlist. */
+    val missingEntries: StateFlow<Map<Long, List<ListEntry>>> = repository.dao.observeMissingEntries()
+        .map { all -> all.groupBy { it.playlistId } }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
+    init {
+        // Sempre que a biblioteca muda, as listas incompletas são conferidas de novo.
+        viewModelScope.launch {
+            library.filter { it.loaded }.map { lib -> lib.songs.mapTo(HashSet()) { Triple(it.id, it.title, it.artist) } }
+                .distinctUntilChanged().collectLatest {
+                    delay(700)
+                    val added = repository.completeLists()
+                    if (added.isNotEmpty()) {
+                        val total = added.values.sum()
+                        val where = added.keys.singleOrNull()?.let { id -> playlists.value.firstOrNull { it.id == id }?.name }
+                        say((if (total == 1) "1 música da lista entrou" else "$total músicas da lista entraram") + if (where != null) " em “$where”." else " nas playlists.")
+                    }
+                }
+        }
+    }
+
+    fun readSongList(uri: Uri, onRead: (SongList) -> Unit) {
+        viewModelScope.launch {
+            val list = repository.readSongList(uri)
+            when {
+                list == null -> say("Não foi possível ler esse arquivo.")
+                list.songs.isEmpty() -> say("Não encontrei músicas nesse arquivo. Ele precisa ter as colunas Música e Artista, ou uma “Artista - Música” por linha.")
+                else -> onRead(list)
+            }
+        }
+    }
+
+    fun createFromList(name: String, list: SongList, open: (Long) -> Unit) {
+        viewModelScope.launch {
+            open(repository.createFromList(name, list.songs, list.coverUrl?.let { Spotify.cover(it) }))
+            if (list.partial) say("O Spotify só mostra as ${list.songs.size} primeiras músicas. Para a playlist inteira, importe um CSV.")
+        }
+    }
+
+    val readingSpotify = MutableStateFlow(false)
+
+    fun readSpotify(link: String, onRead: (SongList) -> Unit) {
+        if (!readingSpotify.compareAndSet(expect = false, update = true)) return
+        viewModelScope.launch {
+            try {
+                onRead(Spotify.read(link))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                say((e as? SpotifyException)?.message ?: "Sem conexão com o Spotify. Confira a internet e tente de novo.")
+            } finally {
+                readingSpotify.value = false
+            }
+        }
+    }
+
+    /** Trecho oficial de uma música que falta na lista. */
+    fun togglePreview(entry: ListEntry) {
+        val url = entry.previewUrl ?: return
+        online.togglePreview(OnlineTrack(url, entry.title, entry.artist, "", entry.durationMs, null, ""), ::say)
+    }
+
+    /** Músicas sem letra no acervo, para não perguntar de novo a cada vez que tocam. */
+    private val withoutLyrics = HashSet<String>()
+
+    /** Letra guardada ou, na primeira vez, procurada na internet. Falha quando não há conexão. */
+    suspend fun lyrics(song: Song): Result<Lyrics?> {
+        val saved = repository.dao.lyrics(song.fileKey)
+        // Quem já ajustou o tempo à mão fica com a letra que tem.
+        if (saved?.synced != null && (saved.rule >= Lyrics.RULE || saved.offsetMs != 0L)) return Result.success(saved)
+        if (saved == null && song.fileKey in withoutLyrics) return Result.success(null)
+        return try {
+            val parts = song.title.split(" - ", limit = 2)
+            val (artist, title) = if (song.artist.isBlank() && parts.size == 2) parts[0] to parts[1] else song.artist to song.title
+            val found = if (artist.isBlank()) null else LyricsSearch.find(title, artist, song.durationMs)
+            val lyrics = when {
+                found == null || (found.synced == null && !saved?.synced.isNullOrEmpty()) -> saved?.copy(synced = saved.synced.orEmpty(), rule = Lyrics.RULE)
+                // A tradução é por verso e continua valendo se os versos forem os mesmos.
+                else -> Lyrics(song.fileKey, found.text, found.synced.orEmpty(), rule = Lyrics.RULE)
+                    .let { new -> if (saved != null && new.verseTexts() == saved.verseTexts()) new.copy(translation = saved.translation) else new }
+            }
+            if (lyrics != null) repository.dao.saveLyrics(lyrics) else withoutLyrics += song.fileKey
+            Result.success(lyrics)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (saved != null) Result.success(saved) else Result.failure(e)
+        }
+    }
+
+    fun savedLyrics(song: Song): Flow<Lyrics?> = repository.dao.observeLyrics(song.fileKey)
+
+    /** Nome da televisão em uso. */
+    val tvName = MutableStateFlow<String?>(null)
+
+    private fun Lyrics.verseTexts() = parseLrc(synced.orEmpty()).map { it.text }.ifEmpty { text.lines() }
+
+    private val translator = LyricsTranslator(app)
+
+    /** Tradução guardada ou feita agora no aparelho. */
+    suspend fun translateLyrics(song: Song, lyrics: Lyrics, allowDownload: Boolean): LyricsTranslation {
+        lyrics.translation?.let { return LyricsTranslation.Ready(unpackVerses(it)) }
+        return try {
+            // Pela letra com tempo, quando existe: é ela que aparece na tela.
+            val verses = parseLrc(lyrics.synced.orEmpty()).joinToString("\n") { it.text }.ifBlank { lyrics.text }
+            translator.translate(verses, allowDownload).also {
+                if (it is LyricsTranslation.Ready) repository.dao.saveTranslation(song.fileKey, it.verses.packed())
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            LyricsTranslation.Failed
+        }
+    }
+
+    /** Fica só a cópia escolhida, que herda playlists, favorito e audições das outras. */
+    fun keepOnly(keep: Song, copies: List<Song>) {
+        player.forget(copies.map { it.id }.toSet())
+        app.scope.launch {
+            repository.dao.mergeInto(keep, copies)
+            repository.removeSongs(copies)
+            say(if (copies.size == 1) "Uma cópia saiu da biblioteca." else "${copies.size} cópias saíram da biblioteca.")
+        }
+    }
+
+    val sleepTimer get() = app.sleepTimer
+
+    fun setLyricsOffset(song: Song, offsetMs: Long) {
+        viewModelScope.launch { repository.dao.setLyricsOffset(song.fileKey, offsetMs) }
+    }
+
+    fun forgetList(playlistId: Long) {
+        viewModelScope.launch { repository.dao.forgetList(playlistId) }
+    }
+
+    fun playlistSongs(id: Long): Flow<List<Song>> = repository.dao.observePlaylistSongs(id)
+
+    fun say(text: String) {
+        messageChannel.trySend(text)
+    }
+
+    // ---- Internet -----------------------------------------------------------------------------
+
+    val downloads = app.downloader.active
+    val online = OnlineSearch(application, viewModelScope)
+
+    fun download(request: DownloadRequest) {
+        say("Baixando “${request.label}”…")
+        app.downloader.start(request, ::say)
+    }
+
+    fun cancelDownloads() = app.downloader.cancelAll()
+
+    fun updateSettings(change: (Settings) -> Settings) = app.settings.update(change)
+
+    // ---- Biblioteca ---------------------------------------------------------------------------
+
+    fun importFiles(uris: List<Uri>) {
+        if (uris.isNotEmpty()) repository.importFiles(uris) { say(it.describe("Nenhum arquivo de áudio encontrado.")) }
+    }
+
+    fun scanDevice() = repository.scanDevice {
+        say(it.describe("Nenhuma música encontrada. Se ela estiver em outra pasta, use “Escolher arquivos”."))
+    }
+
+    /** Ao abrir o app: traz os arquivos novos e confere os que sumiram. */
+    fun sync() {
+        val now = System.currentTimeMillis()
+        if (now - lastSync < 15_000) return
+        lastSync = now
+        app.scope.launch {
+            val removed = repository.removeWhatsAppAudios()
+            if (removed > 0) say(if (removed == 1) "1 áudio do WhatsApp saiu da biblioteca." else "$removed áudios do WhatsApp saíram da biblioteca.")
+            val recordings = repository.removeRecordings()
+            if (recordings > 0) say(if (recordings == 1) "1 gravação de voz saiu da biblioteca." else "$recordings gravações de voz saíram da biblioteca.")
+            val added = repository.sync(addNew = settings.value.autoScan)
+            if (added > 0) say(if (added == 1) "1 música nova encontrada no celular." else "$added músicas novas encontradas no celular.")
+        }
+    }
+
+    fun findMissing(onResult: (List<Song>) -> Unit) {
+        viewModelScope.launch {
+            repository.refreshAvailability()
+            val gone = library.value.songs.filter { it.id in missing.value }
+            if (gone.isEmpty()) say("Tudo certo: todos os arquivos estão no lugar.") else onResult(gone)
+        }
+    }
+
+    // ---- Editar, cortar e cópia de segurança -----------------------------------------------------
+
+    fun editSong(song: Song, edit: SongEdit, others: List<Song>) {
+        app.scope.launch {
+            val saved = try {
+                repository.editSong(song, edit, others)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                return@launch say("Não foi possível salvar as mudanças.")
+            }
+            if (saved == null) return@launch say("Não foi possível usar essa imagem.")
+            withoutLyrics -= song.fileKey
+            player.refresh(saved)
+            say(if (saved.size == 1) "Informações salvas." else "Informações salvas em ${saved.size} músicas.")
+        }
+    }
+
+    /** Zero nos dois volta à música inteira. */
+    fun trim(song: Song, startMs: Long, endMs: Long) {
+        app.scope.launch {
+            repository.dao.setTrim(song.id, startMs, endMs, System.currentTimeMillis())
+            player.refresh(listOf(song))
+            say(if (startMs == 0L && endMs == 0L) "A música voltou a tocar inteira." else "Corte salvo. O arquivo original não mudou.")
+        }
+    }
+
+    val creatingRingtone = MutableStateFlow(false)
+
+    @RequiresApi(29)
+    fun createRingtone(song: Song, startMs: Long, endMs: Long, onDone: () -> Unit) {
+        if (!creatingRingtone.compareAndSet(expect = false, update = true)) return
+        viewModelScope.launch {
+            try {
+                RingtoneMaker(app).create(song, startMs, endMs)
+                onDone()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                say("Não foi possível criar o toque desta música.")
+            } finally {
+                creatingRingtone.value = false
+            }
+        }
+    }
+
+    /** O que está sendo feito, com o andamento de 0 a 1 quando dá para saber. */
+    data class BackupWork(val label: String, val progress: Float?)
+
+    val backupWork = MutableStateFlow<BackupWork?>(null)
+    val restored = MutableStateFlow<RestoredBackup?>(null)
+
+    suspend fun songsInsideApp() = repository.songsInsideApp()
+
+    fun saveBackup(target: Uri, withAudio: Boolean) = backup("Salvando a cópia…", "Não foi possível salvar a cópia. Veja se há espaço livre.") { progress ->
+        repository.saveBackup(target, app.settings.export(), withAudio, progress)
+        updateSettings { it.copy(lastBackupAt = System.currentTimeMillis()) }
+        say("Cópia de segurança salva.")
+    }
+
+    fun restoreBackup(source: Uri) = backup("Restaurando a cópia…", "Não foi possível ler esta cópia. Nada foi mudado no app.") { progress ->
+        val result = repository.restoreBackup(source, progress)
+        app.settings.import(result.settings)
+        restored.value = result
+    }
+
+    private fun backup(label: String, error: String, work: suspend ((Float?) -> Unit) -> Unit) {
+        if (!backupWork.compareAndSet(null, BackupWork(label, null))) return
+        app.scope.launch {
+            try {
+                work { backupWork.value = BackupWork(label, it) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                say((e as? BackupException)?.message ?: error)
+            } finally {
+                backupWork.value = null
+            }
+        }
+    }
+
+    // ---- Mais ouvidas ---------------------------------------------------------------------------
+
+    /** Nulo enquanto carrega. */
+    val listening: StateFlow<List<ListeningYear>?> = repository.dao.observeListens().map { listeningYears(it) }
+        .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** Metas e conquistas; nulo enquanto carrega. */
+    val goals: StateFlow<Goals?> = repository.dao.observeListens().map { goals(it) }
+        .flowOn(Dispatchers.Default).onEach(::celebrate).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    private var lastGoals: Goals? = null
+
+    /** Avisa na hora em que uma audição completa uma conquista ou a meta; restaurar uma cópia não conta. */
+    private fun celebrate(now: Goals) {
+        val before = lastGoals
+        lastGoals = now
+        if (before == null || now.listens - before.listens !in 0..1) return
+        val goal = settings.value.monthGoal
+        val reached = goal > 0 && goal in before.monthMinutes + 1..now.monthMinutes
+        val won = now.achievements.zip(before.achievements).firstOrNull { (a, b) -> a.unlocked && !b.unlocked }?.first
+        if (reached) say("Você bateu a meta do mês: $goal minutos!") else if (won != null) say("Conquista: ${won.name}!")
+    }
+
+    /** As músicas do ranking que ainda estão na biblioteca, na mesma ordem. */
+    fun songsOf(top: List<TopSong>): List<Song> {
+        val byKey = library.value.songs.associateBy { it.fileKey }
+        return top.mapNotNull { byKey[it.fileKey] }
+    }
+
+    fun clearListening() {
+        viewModelScope.launch { repository.dao.clearListens() }
+    }
+
+    // ---- Reprodução -----------------------------------------------------------------------------
+
+    /** Toca a partir de [index], pulando o que não está no aparelho. Falso se a escolhida sumiu. */
+    fun play(songs: List<Song>, index: Int): Boolean {
+        val gone = missing.value
+        val chosen = songs[index]
+        if (chosen.id in gone) return false
+        val available = songs.filter { it.id !in gone }
+        player.play(available, available.indexOf(chosen))
+        return true
+    }
+
+    fun playAll(songs: List<Song>, shuffle: Boolean) {
+        val available = songs.filter { it.id !in missing.value }
+        when {
+            available.isEmpty() -> say("Nenhuma dessas músicas está no celular.")
+            shuffle -> player.playShuffled(available)
+            else -> player.playInOrder(available)
+        }
+    }
+
+    fun removeSongs(songs: List<Song>) {
+        player.forget(songs.map { it.id }.toSet())
+        app.scope.launch {
+            repository.removeSongs(songs)
+            say(if (songs.size == 1) "“${songs[0].title}” saiu da biblioteca." else "${songs.size} músicas saíram da biblioteca.")
+        }
+    }
+
+    fun toggleFavorite(song: Song) {
+        viewModelScope.launch { repository.toggleFavorite(song) }
+    }
+
+    fun playNext(song: Song) {
+        player.playNext(listOf(song))
+        say("“${song.title}” vai tocar a seguir.")
+    }
+
+    fun addToQueue(song: Song) {
+        player.addToQueue(listOf(song))
+        say("“${song.title}” entrou na fila.")
+    }
+
+    // ---- Playlists ----------------------------------------------------------------------------
+
+    /** Criada vazia, a playlist é aberta em seguida por [open]; criada com músicas, só avisa. */
+    fun createPlaylist(name: String, songs: List<Song>, open: (Long) -> Unit) {
+        viewModelScope.launch {
+            val id = repository.dao.insertPlaylist(Playlist(name = name.trim(), createdAt = System.currentTimeMillis()))
+            repository.dao.addToPlaylist(id, songs.map { it.id })
+            if (songs.isEmpty()) open(id) else say("Playlist “${name.trim()}” criada com ${songCount(songs.size)}.")
+        }
+    }
+
+    fun addToPlaylist(playlistId: Long, playlistName: String, songs: List<Song>) {
+        viewModelScope.launch {
+            val added = repository.dao.addToPlaylist(playlistId, songs.map { it.id })
+            say(
+                when {
+                    added == 0 && songs.size == 1 -> "Essa música já está em “$playlistName”."
+                    added == 1 -> "1 música adicionada a “$playlistName”."
+                    else -> "$added músicas adicionadas a “$playlistName”."
+                },
+            )
+        }
+    }
+
+    /** [newCover] é a imagem recém-escolhida; [removeCover] volta para a capa automática. */
+    fun editPlaylist(id: Long, name: String, newCover: Uri?, removeCover: Boolean) {
+        viewModelScope.launch {
+            val current = repository.dao.playlistCover(id)
+            val cover = when {
+                newCover != null -> repository.saveCover(newCover) ?: current.also { say("Não foi possível usar essa imagem.") }
+                removeCover -> null
+                else -> current
+            }
+            repository.dao.editPlaylist(id, name.trim(), cover)
+        }
+    }
+
+    fun deletePlaylist(id: Long, name: String) {
+        viewModelScope.launch {
+            repository.dao.deletePlaylist(id)
+            say("Playlist “$name” excluída.")
+        }
+    }
+
+    fun removeFromPlaylist(playlistId: Long, song: Song) {
+        viewModelScope.launch { repository.dao.removeFromPlaylist(playlistId, song.id) }
+    }
+
+    fun reorderPlaylist(playlistId: Long, songIds: List<Long>) {
+        viewModelScope.launch { repository.dao.reorderPlaylist(playlistId, songIds) }
+    }
+
+    override fun onCleared() {
+        player.disconnect()
+        online.release()
+    }
+}
+
+private fun ImportResult.describe(whenEmpty: String): String {
+    fun count(n: Int, one: String, many: String) = if (n == 1) "1 $one" else "$n $many"
+    val parts = buildList {
+        if (added > 0) add(count(added, "música adicionada", "músicas adicionadas"))
+        if (duplicates > 0) add(count(duplicates, "já estava na biblioteca", "já estavam na biblioteca"))
+        if (failed > 0) add(count(failed, "arquivo não pôde ser lido", "arquivos não puderam ser lidos"))
+    }
+    return if (parts.isEmpty()) whenEmpty else parts.joinToString(", ") + "."
+}
+
+internal fun buildLibrary(songs: List<Song>, sort: SongSort): Library {
+    val collator = Collator.getInstance(Locale.forLanguageTag("pt-BR")).apply { strength = Collator.PRIMARY }
+    // Nomes desconhecidos (vazios) vão para o fim da lista.
+    val names = Comparator<String> { a, b ->
+        when {
+            a.isBlank() != b.isBlank() -> if (a.isBlank()) 1 else -1
+            else -> collator.compare(a, b)
+        }
+    }
+    fun by(selector: (Song) -> String) = Comparator<Song> { a, b -> names.compare(selector(a), selector(b)) }
+    val byTitle = by { it.title }
+    val order: Comparator<Song> = when (sort) {
+        SongSort.TITLE -> byTitle
+        SongSort.ARTIST -> by { it.artist }.then(byTitle)
+        SongSort.ALBUM -> by { it.album }.thenBy { it.trackNumber }.then(byTitle)
+        SongSort.RECENT -> compareByDescending<Song> { it.addedAt }.then(byTitle)
+        SongSort.DURATION -> compareBy<Song> { it.playMs }.then(byTitle)
+    }
+    val albums = songs.groupBy { it.albumKey }
+        .map { (key, list) ->
+            val first = list.first()
+            val artist = if (key.isEmpty()) "" else first.albumArtist.ifBlank { first.artist }
+            Album(key, first.album, artist, list.sortedWith(compareBy<Song> { it.trackNumber }.then(byTitle)))
+        }
+        .sortedWith { a, b -> names.compare(a.name, b.name) }
+    return Library(
+        songs = songs.sortedWith(order),
+        artists = songs.groupBy { it.artist.lowercase() }.values
+            .map { Artist(it.first().artist, it.sortedWith(byTitle)) }
+            .sortedWith { a, b -> names.compare(a.name, b.name) },
+        albums = albums,
+        favorites = songs.filter { it.isFavorite }.sortedByDescending { it.favoritedAt },
+        recentlyPlayed = songs.filter { it.lastPlayedAt > 0 }.sortedByDescending { it.lastPlayedAt }.take(20),
+        recentlyAdded = songs.sortedByDescending { it.addedAt }.take(20),
+        recentAlbums = albums.filter { a -> a.key.isNotEmpty() && a.songs.any { it.lastPlayedAt > 0 } }
+            .sortedByDescending { a -> a.songs.maxOf { it.lastPlayedAt } }.take(6),
+        byId = songs.associateBy { it.id },
+        loaded = true,
+    )
+}
+
+/** Para a pesquisa ignorar acentos e maiúsculas: "coracao" encontra "Coração". */
+internal fun String.searchable(): String =
+    Normalizer.normalize(this, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "").lowercase()
+
+fun formatTime(ms: Long): String {
+    val s = ms / 1000
+    return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
+}
+
+fun songCount(n: Int) = if (n == 1) "1 música" else "$n músicas"
+
+/** "48 min" ou "1 h 05 min". */
+fun formatDuration(ms: Long): String {
+    val minutes = (ms / 60_000).coerceAtLeast(1)
+    return if (minutes < 60) "$minutes min" else "%d h %02d min".format(minutes / 60, minutes % 60)
+}

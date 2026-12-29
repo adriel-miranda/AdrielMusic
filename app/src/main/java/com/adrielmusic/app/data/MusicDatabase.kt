@@ -1,0 +1,372 @@
+package com.adrielmusic.app.data
+
+import androidx.room.ColumnInfo
+import androidx.room.PrimaryKey
+import androidx.room.Entity
+import androidx.room.Dao
+import androidx.room.Database
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.RoomDatabase
+import androidx.room.Transaction
+import androidx.room.Update
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface MusicDao {
+    @Query("SELECT * FROM songs")
+    fun observeSongs(): Flow<List<Song>>
+
+    @Query("SELECT * FROM songs")
+    suspend fun allSongs(): List<Song>
+
+    @Query("SELECT * FROM songs WHERE favoritedAt = 0 AND id NOT IN (SELECT songId FROM playlist_songs)")
+    suspend fun songsWithoutUse(): List<Song>
+
+    @Query("SELECT * FROM songs WHERE id IN (:ids)")
+    suspend fun songsByIds(ids: List<Long>): List<Song>
+
+    @Query("SELECT * FROM songs WHERE fileKey = :key LIMIT 1")
+    suspend fun songByFileKey(key: String): Song?
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertSong(song: Song): Long
+
+    @Query("UPDATE songs SET uri = :uri WHERE id = :id")
+    suspend fun updateUri(id: Long, uri: String)
+
+    @Query("UPDATE songs SET favoritedAt = :at WHERE id = :id")
+    suspend fun setFavoritedAt(id: Long, at: Long)
+
+    @Query("UPDATE songs SET lastPlayedAt = :at WHERE id = :id")
+    suspend fun markPlayed(id: Long, at: Long)
+
+    /** A mesma audição é regravada enquanto a música toca, com o tempo já ouvido. */
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun saveListen(listen: Listen)
+
+    @Query("SELECT * FROM listens ORDER BY startedAt")
+    fun observeListens(): Flow<List<Listen>>
+
+    @Query("DELETE FROM listens")
+    suspend fun clearListens()
+
+    @Query("DELETE FROM songs WHERE id = :id")
+    suspend fun deleteSong(id: Long)
+
+    @Query("SELECT COUNT(*) FROM songs WHERE artworkPath = :path")
+    suspend fun countArtworkUses(path: String): Int
+
+    @Query(
+        """SELECT p.id, p.name, COUNT(ps.songId) AS songCount, COALESCE(SUM(s.durationMs), 0) AS durationMs,
+                  p.coverPath, MAX(s.artworkPath) AS songArtworkPath
+           FROM playlists p
+           LEFT JOIN playlist_songs ps ON ps.playlistId = p.id
+           LEFT JOIN songs s ON s.id = ps.songId
+           GROUP BY p.id ORDER BY p.name COLLATE NOCASE""",
+    )
+    fun observePlaylists(): Flow<List<PlaylistSummary>>
+
+    @Query(
+        """SELECT s.* FROM songs s JOIN playlist_songs ps ON ps.songId = s.id
+           WHERE ps.playlistId = :id ORDER BY ps.position""",
+    )
+    fun observePlaylistSongs(id: Long): Flow<List<Song>>
+
+    @Insert
+    suspend fun insertPlaylist(playlist: Playlist): Long
+
+    @Query("UPDATE playlists SET name = :name, coverPath = :coverPath WHERE id = :id")
+    suspend fun editPlaylist(id: Long, name: String, coverPath: String?)
+
+    @Query("SELECT coverPath FROM playlists WHERE id = :id")
+    suspend fun playlistCover(id: Long): String?
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun ignore(files: List<IgnoredFile>)
+
+    @Query("DELETE FROM ignored_files WHERE fileKey = :key")
+    suspend fun stopIgnoring(key: String)
+
+    @Query("SELECT fileKey FROM ignored_files")
+    suspend fun ignoredKeys(): List<String>
+
+    @Query("DELETE FROM playlists WHERE id = :id")
+    suspend fun deletePlaylist(id: Long)
+
+    @Query("SELECT songId FROM playlist_songs WHERE playlistId = :id ORDER BY position")
+    suspend fun playlistSongIds(id: Long): List<Long>
+
+    @Query("SELECT COALESCE(MAX(position), -1) FROM playlist_songs WHERE playlistId = :id")
+    suspend fun lastPosition(id: Long): Int
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertPlaylistSong(entry: PlaylistSong): Long
+
+    @Query("DELETE FROM playlist_songs WHERE playlistId = :playlistId AND songId = :songId")
+    suspend fun removeFromPlaylist(playlistId: Long, songId: Long)
+
+    @Query("UPDATE playlist_songs SET position = :position WHERE playlistId = :playlistId AND songId = :songId")
+    suspend fun setPosition(playlistId: Long, songId: Long, position: Int)
+
+    /** Devolve quantas músicas entraram de fato (as que já estavam são ignoradas). */
+    @Transaction
+    suspend fun addToPlaylist(playlistId: Long, songIds: List<Long>): Int {
+        var next = lastPosition(playlistId) + 1
+        return songIds.count { insertPlaylistSong(PlaylistSong(playlistId, it, next++)) != -1L }
+    }
+
+    @Query("UPDATE songs SET title = :title, artist = :artist, album = :album, albumArtist = :albumArtist, artworkPath = :artworkPath, editedAt = :at WHERE id = :id")
+    suspend fun setInfo(id: Long, title: String, artist: String, album: String, albumArtist: String, artworkPath: String?, at: Long)
+
+    @Query("UPDATE listens SET title = :title, artist = :artist, artworkPath = :artworkPath WHERE fileKey = :fileKey")
+    suspend fun setListenInfo(fileKey: String, title: String, artist: String, artworkPath: String?)
+
+    @Query("DELETE FROM lyrics WHERE fileKey = :fileKey")
+    suspend fun deleteLyrics(fileKey: String)
+
+    @Query("UPDATE songs SET trimStartMs = :startMs, trimEndMs = :endMs, editedAt = :at WHERE id = :id")
+    suspend fun setTrim(id: Long, startMs: Long, endMs: Long, at: Long)
+
+    /** Grava as músicas editadas; o histórico passa a mostrar os nomes novos. */
+    @Transaction
+    suspend fun saveEdits(songs: List<Song>, forgetLyrics: List<String>, at: Long) {
+        songs.forEach {
+            setInfo(it.id, it.title, it.artist, it.album, it.albumArtist, it.artworkPath, at)
+            setListenInfo(it.fileKey, it.title, it.artist, it.artworkPath)
+        }
+        forgetLyrics.forEach { deleteLyrics(it) }
+    }
+
+    @Query("SELECT * FROM playlists ORDER BY id")
+    suspend fun allPlaylists(): List<Playlist>
+
+    @Query("SELECT * FROM listens ORDER BY startedAt")
+    suspend fun allListens(): List<Listen>
+
+    @Query("SELECT * FROM lyrics")
+    suspend fun allLyrics(): List<Lyrics>
+
+    @Query("SELECT * FROM loudness")
+    suspend fun allLoudness(): List<SongLoudness>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun addListens(listens: List<Listen>)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun addLyrics(lyrics: List<Lyrics>)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun addLoudness(values: List<SongLoudness>)
+
+    @Update
+    suspend fun updateSong(song: Song)
+
+    /** Junta a cópia de segurança ao que já existe, tudo ou nada. Nada do que está no app é apagado. */
+    @Transaction
+    suspend fun restore(backup: BackupData) {
+        val ids = HashMap<String, Long>()
+        backup.songs.forEach { saved ->
+            val local = songByFileKey(saved.fileKey)
+            if (local == null) {
+                ids[saved.fileKey] = insertSong(saved)
+            } else {
+                ids[saved.fileKey] = local.id
+                updateSong(local.mergedWith(saved))
+            }
+        }
+        val existing = allPlaylists().associateBy { it.createdAt }
+        backup.playlists.forEach { saved ->
+            val known = existing[saved.playlist.createdAt]
+            val id = known?.id ?: insertPlaylist(saved.playlist)
+            addToPlaylist(id, saved.songKeys.mapNotNull(ids::get))
+            if (known == null) insertListEntries(saved.entries.map { (entry, key) -> entry.copy(playlistId = id, songId = key?.let(ids::get)) })
+        }
+        ignore(backup.ignored.filter { songByFileKey(it) == null }.map(::IgnoredFile))
+        addListens(backup.listens)
+        addLyrics(backup.lyrics)
+        addLoudness(backup.loudness)
+    }
+
+    @Query("SELECT lufs FROM loudness WHERE fileKey = :fileKey")
+    suspend fun loudness(fileKey: String): Float?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun saveLoudness(value: SongLoudness)
+
+    @Query("UPDATE OR IGNORE playlist_songs SET songId = :to WHERE songId = :from")
+    suspend fun movePlaylists(from: Long, to: Long)
+
+    @Query("UPDATE list_entries SET songId = :to WHERE songId = :from")
+    suspend fun moveListEntries(from: Long, to: Long)
+
+    @Query("UPDATE listens SET fileKey = :to WHERE fileKey = :from")
+    suspend fun moveListens(from: String, to: String)
+
+    /** A música mantida herda playlists, favorito e audições das cópias que vão sair. */
+    @Transaction
+    suspend fun mergeInto(keep: Song, copies: List<Song>) {
+        copies.forEach {
+            movePlaylists(it.id, keep.id)
+            moveListEntries(it.id, keep.id)
+            moveListens(it.fileKey, keep.fileKey)
+        }
+        val favorite = copies.maxOfOrNull { it.favoritedAt } ?: 0
+        if (keep.favoritedAt == 0L && favorite > 0) setFavoritedAt(keep.id, favorite)
+    }
+
+    @Query("SELECT * FROM lyrics WHERE fileKey = :fileKey")
+    suspend fun lyrics(fileKey: String): Lyrics?
+
+    @Query("SELECT * FROM lyrics WHERE fileKey = :fileKey")
+    fun observeLyrics(fileKey: String): Flow<Lyrics?>
+
+    @Query("UPDATE lyrics SET offsetMs = :offsetMs WHERE fileKey = :fileKey")
+    suspend fun setLyricsOffset(fileKey: String, offsetMs: Long)
+
+    @Query("UPDATE lyrics SET translation = :translation WHERE fileKey = :fileKey")
+    suspend fun saveTranslation(fileKey: String, translation: String)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun saveLyrics(lyrics: Lyrics)
+
+    @Insert
+    suspend fun insertListEntries(entries: List<ListEntry>)
+
+    @Query("SELECT * FROM list_entries WHERE playlistId = :playlistId ORDER BY position")
+    suspend fun listEntries(playlistId: Long): List<ListEntry>
+
+    @Query("SELECT * FROM list_entries WHERE songId IS NULL ORDER BY playlistId, position")
+    fun observeMissingEntries(): Flow<List<ListEntry>>
+
+    @Query("SELECT DISTINCT playlistId FROM list_entries WHERE songId IS NULL")
+    suspend fun incompleteLists(): List<Long>
+
+    @Query("UPDATE list_entries SET songId = :songId WHERE playlistId = :playlistId AND position = :position")
+    suspend fun setEntrySong(playlistId: Long, position: Int, songId: Long)
+
+    @Query("DELETE FROM list_entries WHERE playlistId = :playlistId")
+    suspend fun forgetList(playlistId: Long)
+
+    /**
+     * Põe na playlist as músicas da lista que apareceram na biblioteca, cada uma logo depois da que a
+     * antecede na lista. Não mexe na ordem que o usuário já tiver mudado. Devolve quantas entraram.
+     */
+    @Transaction
+    suspend fun fillList(playlistId: Long, find: SongMatcher): Int {
+        val entries = listEntries(playlistId).toMutableList()
+        val order = playlistSongIds(playlistId).toMutableList()
+        val before = order.toSet()
+        entries.forEachIndexed { i, entry ->
+            if (entry.songId != null) return@forEachIndexed
+            val song = find.find(entry.title, entry.artist, entry.durationMs) ?: return@forEachIndexed
+            entries[i] = entry.copy(songId = song.id)
+            setEntrySong(playlistId, entry.position, song.id)
+            if (song.id !in order) {
+                val previous = (i - 1 downTo 0).firstOrNull { entries[it].songId in order }
+                order.add(if (previous == null) 0 else order.indexOf(entries[previous].songId) + 1, song.id)
+            }
+        }
+        val added = order.filter { it !in before }
+        if (added.isNotEmpty()) {
+            addToPlaylist(playlistId, added)
+            reorderPlaylist(playlistId, order)
+        }
+        return added.size
+    }
+
+    /** Grava a nova ordem. Músicas que entraram ou saíram enquanto isso são respeitadas. */
+    @Transaction
+    suspend fun reorderPlaylist(playlistId: Long, order: List<Long>) {
+        val current = playlistSongIds(playlistId)
+        val known = current.toSet()
+        val wanted = order.filter { it in known }
+        (wanted + (current - wanted.toSet())).forEachIndexed { index, id -> setPosition(playlistId, id, index) }
+    }
+}
+
+/** Volume percebido da música, medido uma única vez. */
+@Entity(tableName = "loudness")
+data class SongLoudness(@PrimaryKey val fileKey: String, val lufs: Float)
+
+/** Letra já encontrada, para aparecer também sem internet. */
+@Entity(tableName = "lyrics")
+data class Lyrics(
+    @PrimaryKey val fileKey: String, val text: String,
+    /** Formato LRC. Nulo: ainda não procurada; vazio: só existe a letra sem tempo. */
+    val synced: String? = null,
+    /** Ajuste feito pelo usuário; positivo faz a letra aparecer depois. */
+    @ColumnInfo(defaultValue = "0") val offsetMs: Long = 0,
+    /** Versos em português; nulo enquanto o usuário não pedir. */
+    val translation: String? = null,
+    /** Regra usada na escolha; quando ela melhora, a letra é conferida de novo. */
+    @ColumnInfo(defaultValue = "0") val rule: Int = 0,
+) {
+    companion object { const val RULE = 1 }
+}
+
+@Database(entities = [Song::class, Playlist::class, PlaylistSong::class, IgnoredFile::class, Listen::class, ListEntry::class, Lyrics::class, SongLoudness::class], version = 7)
+abstract class MusicDatabase : RoomDatabase() {
+    abstract fun dao(): MusicDao
+}
+
+/** 1.x → 2.0: capa das playlists, arquivos ignorados e histórico do que foi ouvido. Músicas, playlists e favoritos são mantidos. */
+val MIGRATION_1_2 = object : Migration(1, 2) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE playlists ADD COLUMN coverPath TEXT")
+        db.execSQL("CREATE TABLE IF NOT EXISTS ignored_files (fileKey TEXT NOT NULL, PRIMARY KEY(fileKey))")
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS listens (startedAt INTEGER NOT NULL, fileKey TEXT NOT NULL, title TEXT NOT NULL, " +
+                "artist TEXT NOT NULL, artworkPath TEXT, listenedMs INTEGER NOT NULL, PRIMARY KEY(startedAt))",
+        )
+    }
+}
+
+/** 2.1 → 2.2: listas importadas. */
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS list_entries (playlistId INTEGER NOT NULL, position INTEGER NOT NULL, title TEXT NOT NULL, " +
+                "artist TEXT NOT NULL, durationMs INTEGER NOT NULL, songId INTEGER, PRIMARY KEY(playlistId, position), " +
+                "FOREIGN KEY(playlistId) REFERENCES playlists(id) ON UPDATE NO ACTION ON DELETE CASCADE, " +
+                "FOREIGN KEY(songId) REFERENCES songs(id) ON UPDATE NO ACTION ON DELETE SET NULL)",
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_list_entries_songId ON list_entries (songId)")
+    }
+}
+
+/** 2.2 → 2.3: listas do Spotify e letras guardadas. */
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE list_entries ADD COLUMN spotifyId TEXT")
+        db.execSQL("ALTER TABLE list_entries ADD COLUMN previewUrl TEXT")
+        db.execSQL("CREATE TABLE IF NOT EXISTS lyrics (fileKey TEXT NOT NULL, text TEXT NOT NULL, PRIMARY KEY(fileKey))")
+    }
+}
+
+/** 2.3 → 2.4: letra que acompanha a música. */
+val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE lyrics ADD COLUMN synced TEXT")
+        db.execSQL("ALTER TABLE lyrics ADD COLUMN offsetMs INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
+/** 2.4 → 2.5: volume equilibrado e letra traduzida. */
+val MIGRATION_5_6 = object : Migration(5, 6) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS loudness (fileKey TEXT NOT NULL, lufs REAL NOT NULL, PRIMARY KEY(fileKey))")
+        db.execSQL("ALTER TABLE lyrics ADD COLUMN translation TEXT")
+    }
+}
+
+/** 2.5 → 2.6: informações editadas, corte das músicas e nova conferência das letras. */
+val MIGRATION_6_7 = object : Migration(6, 7) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        for (column in listOf("editedAt", "trimStartMs", "trimEndMs")) db.execSQL("ALTER TABLE songs ADD COLUMN $column INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE lyrics ADD COLUMN rule INTEGER NOT NULL DEFAULT 0")
+    }
+}

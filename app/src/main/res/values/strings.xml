@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_name">AdrielMusic</string>
+    <string name="widget_description">Capa, título e controles da música</string>
+    <string name="widget_empty">Toque para escolher uma música</string>
+    <string name="widget_previous">Anterior</string>
+    <string name="widget_play">Tocar</string>
+    <string name="widget_next">Próxima</string>
+</resources>

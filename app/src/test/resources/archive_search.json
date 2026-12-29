@@ -1,0 +1,119 @@
+{
+ "responseHeader": {
+  "status": 0,
+  "QTime": 84,
+  "params": {
+   "query": "collection:netlabels AND mediatype:audio AND (text:samba OR text:samba OR text__reviews:samba)",
+   "qin": "collection:netlabels AND mediatype:audio AND (samba)",
+   "fields": "identifier,title,creator",
+   "wt": "json",
+   "sort": "downloads desc",
+   "rows": 20,
+   "start": 0
+  }
+ },
+ "response": {
+  "numFound": 72,
+  "start": 0,
+  "docs": [
+   {
+    "identifier": "rest037-kay_grove_-_samba_440-night_walk",
+    "title": "[rest037] Kay Grove - Samba 440 /Night Walk"
+   },
+   {
+    "identifier": "MIXG010",
+    "title": "[MIXG010] Yokandesh - Viva Como Queira"
+   },
+   {
+    "creator": "Humberto Luis Schenone",
+    "identifier": "ca364_hls",
+    "title": "Humberto Luis Schenone - Um Perto II / Cosmic Partchworks (ca364)"
+   },
+   {
+    "creator": "Techbot",
+    "identifier": "EMC23001An_Hour_Of_EMCradio",
+    "title": "An Hour of EMCradio"
+   },
+   {
+    "creator": "Oilboy's aftersun",
+    "identifier": "onmp054",
+    "title": "Oilboy's aftersun-Dream sun[onmp054]"
+   },
+   {
+    "creator": "Flu",
+    "identifier": "foot053",
+    "title": "Flu - No Flu do Mundo [foot053]"
+   },
+   {
+    "creator": "Oilboy's aftersun",
+    "identifier": "onmp037",
+    "title": "Oilboy's aftersun-Oil boiled fantasies [onmp037]"
+   },
+   {
+    "creator": "Humberto Luis Schenone",
+    "identifier": "ca229_h",
+    "title": "Humberto Luis Schenone - \"Um Perto\", A Percussion Trip (ca229)"
+   },
+   {
+    "creator": "Humberto Luis Schenone",
+    "identifier": "ca286_hls",
+    "title": "Humberto Luis Schenone - The Rhythms of Life I (ca286)"
+   },
+   {
+    "creator": "Humberto Luis Schenone",
+    "identifier": "ca331_hls",
+    "title": "Humberto Luis Schenone - Soltar\u2026 Saltar (ca331)"
+   },
+   {
+    "creator": "Goto80",
+    "identifier": "CANDY007",
+    "title": "Goto80 - Bravo [CANDY007]"
+   },
+   {
+    "creator": "Humberto Luis Schenone",
+    "identifier": "ca258_hls",
+    "title": "Humberto Luis Schenone - Human Tracks II / Heq (ca258)"
+   },
+   {
+    "creator": "Humberto Luis Schenone",
+    "identifier": "ca378_hls",
+    "title": "Humberto Luis Schenone - Um Perto III / \u00bfQui\u00e9n sabe? (ca378)"
+   },
+   {
+    "creator": "Oilboy's aftersun",
+    "identifier": "onmp090",
+    "title": "Oilboy's aftersun-Can't sleep this night [onmp090]"
+   },
+   {
+    "creator": "{tantrum}",
+    "identifier": "hujan019",
+    "title": "[Hujan019] {tantrum} - {tantrum} EP"
+   },
+   {
+    "creator": "Luumu Recordings",
+    "identifier": "luumu004",
+    "title": "Various Artists - Bias [LREC004]"
+   },
+   {
+    "creator": "Missqulater",
+    "identifier": "zrm011",
+    "title": "Missqulater-Tropical Season"
+   },
+   {
+    "creator": "Mr.DeVo!",
+    "identifier": "onmp094",
+    "title": "Mr.DeVo!-Work in progress 3 [onmp094]"
+   },
+   {
+    "creator": "Buguinha Dub",
+    "identifier": "lcl13BuguinhaDubVitrolaAdubada-10JamazilianDubs",
+    "title": "[LCL13] Buguinha dub : Vitrola adubada - 10 jamazilian dubs"
+   },
+   {
+    "creator": "Mr.DeVo!",
+    "identifier": "onmp066",
+    "title": "Mr.DeVo!-Work in progress 2 [onmp066]"
+   }
+  ]
+ }
+}

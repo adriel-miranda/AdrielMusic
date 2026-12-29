@@ -1,0 +1,146 @@
+package com.adrielmusic.app.ui.screens
+
+import androidx.compose.ui.platform.LocalContext
+import com.adrielmusic.app.playback.EqPreset
+import com.adrielmusic.app.widget.PlayerWidget
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.adrielmusic.app.BuildConfig
+import com.adrielmusic.app.data.Accent
+import com.adrielmusic.app.data.Settings
+import com.adrielmusic.app.data.ThemeMode
+import com.adrielmusic.app.ui.ConfirmDialog
+import com.adrielmusic.app.ui.ScreenBar
+import com.adrielmusic.app.ui.Wordmark
+import com.adrielmusic.app.ui.songCount
+
+@Composable
+fun SettingsScreen(
+    settings: Settings, songTotal: Int, onlyCopies: Int, update: ((Settings) -> Settings) -> Unit,
+    onPickFiles: () -> Unit, onScan: () -> Unit, onCheckFiles: () -> Unit, onClearLibrary: () -> Unit, onClearListening: () -> Unit,
+    onEqualizer: () -> Unit, onDuplicates: () -> Unit, onBackup: () -> Unit, onTv: () -> Unit, onBack: () -> Unit,
+) {
+    val context = LocalContext.current
+    var confirmClear by remember { mutableStateOf(false) }
+    var confirmHistory by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize()) {
+        ScreenBar("Configurações", onBack)
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+            Group("Aparência")
+            Choice("Tema", ThemeMode.entries, settings.theme, { it.label }) { v -> update { it.copy(theme = v) } }
+            Choice("Cor de destaque", Accent.entries, settings.accent, { it.label }) { v -> update { it.copy(accent = v) } }
+            Toggle("Efeitos visuais", "Luzes e equalizador animados no player", settings.visualEffects) { v -> update { it.copy(visualEffects = v) } }
+
+            if (remember { PlayerWidget.canPin(context) }) Action("Colocar na tela inicial", "Widget com a capa e os controles da música") { PlayerWidget.pin(context) }
+
+            Group("Reprodução")
+            Choice("Velocidade", listOf(0.75f, 1f, 1.25f, 1.5f, 2f), settings.speed, { "${it.toString().removeSuffix(".0").replace('.', ',')}x" }) { v ->
+                update { it.copy(speed = v) }
+            }
+            Action("Equalizador", if (settings.equalizer) EqPreset.entries.firstOrNull { it.gains == settings.eqGains }?.label ?: "Personalizado" else "Desligado", onEqualizer)
+            Action("Ver na televisão", "Capa, letra e próximas músicas em tela cheia, com o som na televisão", onTv)
+            Choice("Transição suave entre músicas", listOf(0, 2, 4, 6, 8, 12), settings.crossfade, { if (it == 0) "Desligada" else "$it s" }) { v -> update { it.copy(crossfade = v) } }
+            Toggle("Volume equilibrado", "Abaixa as músicas gravadas muito altas, para todas tocarem parecido", settings.evenVolume) { v -> update { it.copy(evenVolume = v) } }
+            Toggle("Letra acompanhando a música", "Mostra os versos no player. Procura no LRCLIB pelo título e artista", settings.liveLyrics) { v -> update { it.copy(liveLyrics = v) } }
+            Toggle("Pular silêncio", "Encurta trechos sem som dentro das músicas", settings.skipSilence) { v -> update { it.copy(skipSilence = v) } }
+            Toggle("Pausar ao tirar o fone", "Também vale para Bluetooth desconectado", settings.pauseOnDisconnect) { v -> update { it.copy(pauseOnDisconnect = v) } }
+            Toggle("Continuar de onde parou", "Guarda a fila e a posição ao fechar o app", settings.rememberQueue) { v -> update { it.copy(rememberQueue = v) } }
+
+            Group("Biblioteca")
+            Action("Cópia de segurança", "Salve ou restaure playlists, favoritas, histórico e ajustes", onBackup)
+            Toggle("Encontrar músicas novas sozinho", "Ao abrir o app, se a busca no celular já foi permitida", settings.autoScan) { v -> update { it.copy(autoScan = v) } }
+            Action("Escolher arquivos", "Adicione uma ou várias músicas", onPickFiles)
+            Action("Buscar no celular", "Traz todas as músicas, até as que você tinha removido. Gravações de voz ficam de fora", onScan)
+            Action("Músicas repetidas", "Encontra cópias da mesma música para você escolher qual manter", onDuplicates)
+            Action("Verificar arquivos", "Procura músicas que foram apagadas ou movidas", onCheckFiles)
+            if (songTotal > 0) {
+                Action("Esvaziar biblioteca", songCount(songTotal)) { confirmClear = true }
+            }
+            Action("Apagar histórico de audições", "Zera as mais ouvidas, a retrospectiva e as conquistas") { confirmHistory = true }
+
+            Group("Sobre")
+            Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+                Wordmark(24.sp)
+                Text("Suas músicas, sempre com você!", Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    "Versão ${BuildConfig.VERSION_NAME}\nSuas músicas e playlists ficam somente neste aparelho e tocam sem internet. A internet é usada para pesquisar e baixar músicas, buscar letras e baixar o tradutor. A tradução é feita no aparelho pelo Google ML Kit, que envia ao Google dados técnicos de uso, sem a letra.\nFonte Montserrat, licença SIL OFL 1.1.",
+                    Modifier.padding(top = 10.dp), style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+    if (confirmHistory) {
+        ConfirmDialog(
+            "Apagar o histórico?", "As mais ouvidas de cada mês, a retrospectiva, a sequência de dias e as conquistas recomeçam do zero. Suas músicas e playlists não mudam.",
+            "Apagar", { confirmHistory = false }, onClearListening,
+        )
+    }
+    if (confirmClear) {
+        ConfirmDialog(
+            "Esvaziar a biblioteca?",
+            "As ${songCount(songTotal)} saem do app, das playlists e dos favoritos. Os arquivos originais não são apagados do celular." +
+                if (onlyCopies > 0) "\n\nAtenção: ${songCount(onlyCopies)} que você baixou por dentro do app serão apagadas de vez." else "",
+            "Esvaziar", { confirmClear = false }, onClearLibrary,
+        )
+    }
+}
+
+@Composable
+private fun Group(title: String) {
+    HorizontalDivider(Modifier.padding(top = 10.dp), color = MaterialTheme.colorScheme.outlineVariant)
+    Text(title, Modifier.padding(start = 20.dp, top = 18.dp, bottom = 4.dp), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
+}
+
+@Composable
+private fun <T> Choice(title: String, options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit) {
+    Text(title, Modifier.padding(start = 20.dp, top = 10.dp), style = MaterialTheme.typography.bodyLarge)
+    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.forEach { FilterChip(it == selected, { onSelect(it) }, { Text(label(it)) }) }
+    }
+}
+
+@Composable
+private fun Toggle(title: String, detail: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().toggleable(checked, role = Role.Switch, onValueChange = onChange).padding(horizontal = 20.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(end = 16.dp)) { Labels(title, detail) }
+        Switch(checked, null)
+    }
+}
+
+@Composable
+private fun Action(title: String, detail: String, onClick: () -> Unit) =
+    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 12.dp)) { Labels(title, detail) }
+
+@Composable
+private fun Labels(title: String, detail: String) {
+    Text(title, style = MaterialTheme.typography.bodyLarge)
+    Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}

@@ -1,0 +1,152 @@
+package com.adrielmusic.app.data
+
+import android.content.Context
+import androidx.core.content.edit
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONObject
+
+enum class ThemeMode(val label: String) {
+    DARK("Escuro"), BLACK("Preto total"), LIGHT("Claro"), SYSTEM("Igual ao sistema")
+}
+
+enum class Accent(val label: String) { PURPLE("Roxo neon"), MAGENTA("Magenta"), INDIGO("Índigo") }
+
+enum class SongSort(val label: String) {
+    TITLE("Nome"), ARTIST("Artista"), ALBUM("Álbum"), RECENT("Adicionadas recentemente"), DURATION("Duração")
+}
+
+data class Settings(
+    val theme: ThemeMode = ThemeMode.DARK,
+    val accent: Accent = Accent.PURPLE,
+    val visualEffects: Boolean = true,
+    val sort: SongSort = SongSort.TITLE,
+    val speed: Float = 1f,
+    val skipSilence: Boolean = false,
+    val pauseOnDisconnect: Boolean = true,
+    val rememberQueue: Boolean = true,
+    val autoScan: Boolean = true,
+    val liveLyrics: Boolean = true,
+    val translateLyrics: Boolean = false,
+    /** Transição entre músicas, em segundos; 0 desliga. */
+    val crossfade: Int = 0,
+    val evenVolume: Boolean = false,
+    val equalizer: Boolean = false,
+    val eqGains: List<Int> = List(5) { 0 },
+    /** Minutos por mês; 0 = sem meta. */
+    val monthGoal: Int = 0,
+    val lastBackupAt: Long = 0,
+    /** Tela própria na televisão, em vez da cópia do celular. */
+    val tvLayout: Boolean = true,
+)
+
+data class SavedQueue(
+    val songIds: List<Long>, val index: Int, val positionMs: Long, val shuffle: Boolean, val repeatMode: Int,
+    /** Ordem de reprodução (posições em [songIds]) do modo aleatório. */
+    val order: List<Int> = emptyList(),
+)
+
+/** Preferências e fila de reprodução, guardadas localmente no aparelho. */
+class SettingsStore(context: Context) {
+    private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    private val queuePrefs = context.getSharedPreferences("queue", Context.MODE_PRIVATE)
+
+    private val _settings = MutableStateFlow(load())
+    val settings = _settings.asStateFlow()
+
+    fun update(change: (Settings) -> Settings) {
+        val s = change(_settings.value)
+        _settings.value = s
+        prefs.edit {
+            putString("theme", s.theme.name)
+            putString("accent", s.accent.name)
+            putBoolean("effects", s.visualEffects)
+            putString("sort", s.sort.name)
+            putFloat("speed", s.speed)
+            putBoolean("skipSilence", s.skipSilence)
+            putBoolean("pauseOnDisconnect", s.pauseOnDisconnect)
+            putBoolean("rememberQueue", s.rememberQueue)
+            putBoolean("autoScan", s.autoScan)
+            putBoolean("liveLyrics", s.liveLyrics)
+            putBoolean("translateLyrics", s.translateLyrics)
+            putInt("crossfade", s.crossfade)
+            putBoolean("evenVolume", s.evenVolume)
+            putBoolean("equalizer", s.equalizer)
+            putString("eqGains", s.eqGains.joinToString(","))
+            putInt("monthGoal", s.monthGoal)
+            putLong("lastBackupAt", s.lastBackupAt)
+            putBoolean("tvLayout", s.tvLayout)
+        }
+        if (!s.rememberQueue) queuePrefs.edit { clear() }
+    }
+
+    fun export() = JSONObject().apply { prefs.all.forEach { (key, value) -> if (key != "lastBackupAt") put(key, value) } }
+
+    /** Aceita só ajustes conhecidos e do tipo certo; o resto da cópia é ignorado. */
+    fun import(saved: JSONObject) {
+        update { it }
+        val known = prefs.all
+        prefs.edit {
+            known.forEach { (key, current) ->
+                if (key == "lastBackupAt" || !saved.has(key)) return@forEach
+                when (current) {
+                    is Boolean -> putBoolean(key, saved.optBoolean(key, current))
+                    is Int -> putInt(key, saved.optInt(key, current))
+                    is Float -> putFloat(key, saved.optDouble(key, current.toDouble()).toFloat())
+                    is String -> putString(key, saved.optString(key, current))
+                }
+            }
+        }
+        _settings.value = load()
+    }
+
+    private fun load(): Settings {
+        val d = Settings()
+        return Settings(
+            theme = enumOr("theme", d.theme),
+            accent = enumOr("accent", d.accent),
+            visualEffects = prefs.getBoolean("effects", d.visualEffects),
+            sort = enumOr("sort", d.sort),
+            speed = prefs.getFloat("speed", d.speed).takeIf { it in 0.5f..2f } ?: d.speed,
+            skipSilence = prefs.getBoolean("skipSilence", d.skipSilence),
+            pauseOnDisconnect = prefs.getBoolean("pauseOnDisconnect", d.pauseOnDisconnect),
+            rememberQueue = prefs.getBoolean("rememberQueue", d.rememberQueue),
+            autoScan = prefs.getBoolean("autoScan", d.autoScan),
+            liveLyrics = prefs.getBoolean("liveLyrics", d.liveLyrics),
+            translateLyrics = prefs.getBoolean("translateLyrics", d.translateLyrics),
+            crossfade = prefs.getInt("crossfade", d.crossfade).coerceIn(0, 12),
+            evenVolume = prefs.getBoolean("evenVolume", d.evenVolume),
+            equalizer = prefs.getBoolean("equalizer", d.equalizer),
+            eqGains = prefs.getString("eqGains", null)?.split(",")?.mapNotNull { it.toIntOrNull() }?.takeIf { it.size == d.eqGains.size } ?: d.eqGains,
+            monthGoal = prefs.getInt("monthGoal", d.monthGoal).coerceIn(0, 44_640),
+            lastBackupAt = prefs.getLong("lastBackupAt", 0),
+            tvLayout = prefs.getBoolean("tvLayout", d.tvLayout),
+        )
+    }
+
+    private inline fun <reified T : Enum<T>> enumOr(key: String, default: T): T =
+        enumValues<T>().firstOrNull { it.name == prefs.getString(key, null) } ?: default
+
+    fun saveQueue(ids: List<Long>, order: List<Int>) = queuePrefs.edit {
+        putString("ids", ids.joinToString(","))
+        putString("order", order.joinToString(","))
+    }
+
+    fun savePosition(index: Int, positionMs: Long, shuffle: Boolean, repeatMode: Int) = queuePrefs.edit {
+        putInt("index", index)
+        putLong("position", positionMs)
+        putBoolean("shuffle", shuffle)
+        putInt("repeat", repeatMode)
+    }
+
+    fun loadQueue(): SavedQueue? {
+        if (!_settings.value.rememberQueue) return null
+        val ids = queuePrefs.getString("ids", null).orEmpty().split(",").mapNotNull { it.toLongOrNull() }
+        if (ids.isEmpty()) return null
+        return SavedQueue(
+            ids, queuePrefs.getInt("index", 0), queuePrefs.getLong("position", 0),
+            queuePrefs.getBoolean("shuffle", false), queuePrefs.getInt("repeat", 0),
+            queuePrefs.getString("order", null).orEmpty().split(",").mapNotNull { it.toIntOrNull() },
+        )
+    }
+}

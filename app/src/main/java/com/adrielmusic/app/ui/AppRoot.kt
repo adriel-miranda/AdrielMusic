@@ -1,0 +1,490 @@
+package com.adrielmusic.app.ui
+
+import com.adrielmusic.app.ui.screens.TrimScreen
+import com.adrielmusic.app.ui.screens.GoalsScreen
+import com.adrielmusic.app.ui.screens.RestoredDialog
+import com.adrielmusic.app.ui.screens.BackupProgress
+import com.adrielmusic.app.ui.screens.BackupScreen
+import android.os.Build
+import com.adrielmusic.app.share.ShareContent
+import com.adrielmusic.app.share.SongShare
+import com.adrielmusic.app.ui.screens.DuplicatesScreen
+import androidx.compose.material3.AlertDialog
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavHostController
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import com.adrielmusic.app.R
+import com.adrielmusic.app.data.ImportProgress
+import com.adrielmusic.app.data.Song
+import com.adrielmusic.app.data.SongList
+import com.adrielmusic.app.online.spotifyLink
+import com.adrielmusic.app.data.TopSong
+import com.adrielmusic.app.data.albumKey
+import com.adrielmusic.app.online.ActiveDownload
+import com.adrielmusic.app.ui.screens.DetailScreen
+import com.adrielmusic.app.ui.screens.HomeScreen
+import com.adrielmusic.app.ui.screens.LibraryFilter
+import com.adrielmusic.app.ui.screens.LibraryScreen
+import com.adrielmusic.app.ui.screens.MiniPlayer
+import com.adrielmusic.app.ui.screens.OnlineScreen
+import com.adrielmusic.app.ui.screens.PickSongsScreen
+import com.adrielmusic.app.ui.screens.PlayerScreen
+import com.adrielmusic.app.ui.screens.PlaylistsScreen
+import com.adrielmusic.app.ui.screens.RetrospectiveScreen
+import com.adrielmusic.app.ui.screens.SearchScreen
+import com.adrielmusic.app.ui.screens.SettingsScreen
+import com.adrielmusic.app.ui.screens.SongActions
+import com.adrielmusic.app.ui.screens.TopSongsScreen
+import com.adrielmusic.app.ui.screens.WaitingSongsScreen
+import com.adrielmusic.app.ui.screens.WebScreen
+import kotlinx.coroutines.delay
+
+private enum class Tab(val route: String, val label: String, val icon: ImageVector) {
+    HOME("home", "Início", Icons.Rounded.Home),
+    LIBRARY("library", "Biblioteca", Icons.Rounded.LibraryMusic),
+    PLAYLISTS("playlists", "Playlists", Icons.AutoMirrored.Rounded.QueueMusic),
+}
+
+@Composable
+fun AppRoot(
+    vm: MusicViewModel, sharedLink: String?, onSharedLinkSeen: () -> Unit,
+    showPlayer: Boolean, setShowPlayer: (Boolean) -> Unit, splashDone: Boolean, onSplashDone: () -> Unit,
+) {
+    val library by vm.library.collectAsStateWithLifecycle()
+    val playlists by vm.playlists.collectAsStateWithLifecycle()
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val playerState by vm.player.state.collectAsStateWithLifecycle()
+    val progress by vm.importProgress.collectAsStateWithLifecycle()
+    val downloads by vm.downloads.collectAsStateWithLifecycle()
+    val missingIds by vm.missing.collectAsStateWithLifecycle()
+    val listening by vm.listening.collectAsStateWithLifecycle()
+    val nav = rememberNavController()
+    val snackbar = remember { SnackbarHostState() }
+    var listToCreate by remember { mutableStateOf<SongList?>(null) }
+    var forgetting by remember { mutableStateOf<Long?>(null) }
+    val waiting by vm.missingEntries.collectAsStateWithLifecycle()
+    val importActions = rememberImportActions(vm) { listToCreate = it }
+
+    var showImport by remember { mutableStateOf(false) }
+    var spotifyAddress by rememberSaveable { mutableStateOf<String?>(null) }
+    val readingSpotify by vm.readingSpotify.collectAsStateWithLifecycle()
+    val onlineState by vm.online.state.collectAsStateWithLifecycle()
+    LaunchedEffect(sharedLink) {
+        if (sharedLink != null) {
+            // Outro texto também abre a caixa, que explica quais links servem.
+            spotifyAddress = spotifyLink(sharedLink) ?: sharedLink
+            setShowPlayer(false)
+            onSharedLinkSeen()
+        }
+    }
+    var menu by remember { mutableStateOf<MenuTarget?>(null) }
+    var choosePlaylistFor by remember { mutableStateOf<List<Song>?>(null) }
+    var newPlaylistWith by remember { mutableStateOf<List<Song>?>(null) }
+    var editing by remember { mutableStateOf<Long?>(null) }
+    var unavailable by remember { mutableStateOf<Song?>(null) }
+    var libraryFilter by rememberSaveable { mutableStateOf(LibraryFilter.SONGS) }
+    var deleting by remember { mutableStateOf<Pair<Long, String>?>(null) }
+    var removing by remember { mutableStateOf<List<Song>?>(null) }
+    var sharing by remember { mutableStateOf<ShareContent?>(null) }
+    var showSleep by rememberSaveable { mutableStateOf(false) }
+    var showEqualizer by rememberSaveable { mutableStateOf(false) }
+    var missing by remember { mutableStateOf<List<Song>?>(null) }
+    var editingSong by rememberSaveable { mutableStateOf<Long?>(null) }
+    var showTv by rememberSaveable { mutableStateOf(false) }
+    val tvName by vm.tvName.collectAsStateWithLifecycle()
+    val goals by vm.goals.collectAsStateWithLifecycle()
+    val backupWork by vm.backupWork.collectAsStateWithLifecycle()
+    val restored by vm.restored.collectAsStateWithLifecycle()
+    val creatingRingtone by vm.creatingRingtone.collectAsStateWithLifecycle()
+
+    LaunchedEffect(Unit) {
+        vm.messages.collect {
+            snackbar.currentSnackbarData?.dismiss()
+            snackbar.showSnackbar(it)
+        }
+    }
+
+    fun share(song: Song) { sharing = SongShare(song.title, song.displayArtist, song.artworkPath) }
+    fun openArtist(name: String) = nav.navigate("artist?name=${Uri.encode(name)}")
+    fun openAlbum(key: String) = nav.navigate("album?key=${Uri.encode(key)}")
+    fun openOnline(query: String) = nav.navigate("online?q=${Uri.encode(query)}")
+    fun openWeb(query: String) = nav.navigate("web?q=${Uri.encode(query)}")
+    fun openLibrary(filter: LibraryFilter) { libraryFilter = filter; nav.openTab(Tab.LIBRARY) }
+    fun actions(playlist: PlaylistContext? = null) = SongActions(
+        playerState, missingIds, { songs, i -> if (!vm.play(songs, i)) unavailable = songs[i] }, vm::playAll, { menu = MenuTarget(it, playlist) },
+    )
+
+    fun playTop(top: List<TopSong>, index: Int) {
+        val songs = vm.songsOf(top)
+        val at = songs.indexOfFirst { it.fileKey == top[index].fileKey }
+        when {
+            songs.isEmpty() || (index > 0 && at < 0) -> vm.say("Essa música não está mais na biblioteca.")
+            !vm.play(songs, at.coerceAtLeast(0)) -> unavailable = songs[at.coerceAtLeast(0)]
+        }
+    }
+
+    val current = playerState.songId?.let(library.byId::get)
+
+    Box(Modifier.fillMaxSize()) {
+        Scaffold(
+            containerColor = MaterialTheme.colorScheme.background,
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            snackbarHost = { SnackbarHost(snackbar) },
+            bottomBar = {
+                Column(Modifier.background(MaterialTheme.colorScheme.surfaceContainerLow)) {
+                    progress?.let { ImportBar(it) }
+                    if (downloads.isNotEmpty()) DownloadBar(downloads.values.toList(), vm::cancelDownloads)
+                    if (current != null) MiniPlayer(current, playerState, vm.player) { setShowPlayer(true) }
+                    BottomBar(nav)
+                }
+            },
+        ) { padding ->
+            NavHost(
+                nav, Tab.HOME.route, Modifier.padding(padding).consumeWindowInsets(padding),
+                enterTransition = { fadeIn(tween(180)) }, exitTransition = { fadeOut(tween(120)) },
+            ) {
+                composable(Tab.HOME.route) {
+                    HomeScreen(
+                        library, playlists, listening, goals, settings.monthGoal, { nav.navigate("goals") }, actions(), importActions.scanDevice, importActions.pickFiles, { showImport = true },
+                        { nav.navigate("top") }, { nav.navigate("year/$it") }, ::playTop, { nav.navigate("search") }, { nav.navigate("settings") }, vm.player::togglePlay, { nav.navigate("favorites") },
+                        ::openLibrary, { nav.openTab(Tab.PLAYLISTS) }, { nav.navigate("playlist/$it") }, { openArtist(it.name) }, { openAlbum(it.key) },
+                    )
+                }
+                composable(Tab.LIBRARY.route) {
+                    LibraryScreen(
+                        library, playlists, libraryFilter, settings.sort, actions(), { libraryFilter = it }, { s -> vm.updateSettings { it.copy(sort = s) } },
+                        importActions.scanDevice, importActions.pickFiles, { showImport = true }, { nav.navigate("search") },
+                        { newPlaylistWith = emptyList() }, { nav.navigate("playlist/$it") }, { openArtist(it.name) }, { openAlbum(it.key) },
+                    )
+                }
+                composable(Tab.PLAYLISTS.route) {
+                    PlaylistsScreen(
+                        playlists, library.favorites.size, { nav.navigate("favorites") }, { nav.navigate("playlist/$it") },
+                        { newPlaylistWith = emptyList() }, importActions.pickList,
+                    )
+                }
+                composable("top") {
+                    listening?.let { years -> TopSongsScreen(years, nav::navigateUp, ::playTop, { sharing = it }) { nav.navigate("year/$it") } }
+                }
+                composable("year/{year}", listOf(navArgument("year") { type = NavType.IntType })) { entry ->
+                    listening?.firstOrNull { it.year == entry.arguments?.getInt("year") }?.let { data ->
+                        val top = data.total.songs.take(50)
+                        RetrospectiveScreen(data, nav::navigateUp, { vm.playAll(vm.songsOf(top), false) }, { sharing = it }) {
+                            vm.createPlaylist("Mais ouvidas de ${data.year}", vm.songsOf(top)) {}
+                        }
+                    }
+                }
+                composable("settings") {
+                    SettingsScreen(
+                        settings, library.songs.size, library.songs.count { it.isOnlyCopy }, vm::updateSettings, importActions.pickFiles,
+                        importActions.scanDevice, { vm.findMissing { missing = it } }, { vm.removeSongs(library.songs) }, vm::clearListening,
+                        { showEqualizer = true }, { nav.navigate("duplicates") }, { nav.navigate("backup") }, { showTv = true }, nav::navigateUp,
+                    )
+                }
+                composable("backup") {
+                    BackupScreen(settings.lastBackupAt, vm::songsInsideApp, vm::say, nav::navigateUp, vm::saveBackup, vm::restoreBackup)
+                }
+                composable("goals") {
+                    goals?.let { GoalsScreen(it, settings.monthGoal, { v -> vm.updateSettings { it.copy(monthGoal = v) } }, nav::navigateUp) }
+                }
+                composable("trim/{id}", listOf(navArgument("id") { type = NavType.LongType })) { entry ->
+                    library.byId[entry.arguments?.getLong("id")]?.let { song ->
+                        TrimScreen(song, creatingRingtone, vm::say, nav::navigateUp, { start, end -> vm.trim(song, start, end) }) { start, end, onDone ->
+                            if (Build.VERSION.SDK_INT >= 29) vm.createRingtone(song, start, end, onDone)
+                        }
+                    }
+                }
+                composable("duplicates") {
+                    DuplicatesScreen(library.songs, missingIds, nav::navigateUp, { vm.playAll(listOf(it), false) }, vm::keepOnly)
+                }
+                composable("search") {
+                    SearchScreen(library, actions(), nav::navigateUp, { openArtist(it.name) }, { openAlbum(it.key) }, ::openOnline, ::openWeb, { spotifyAddress = it })
+                }
+                composable("online?q={q}", listOf(navArgument("q") { type = NavType.StringType; defaultValue = "" })) { entry ->
+                    OnlineScreen(entry.arguments?.getString("q").orEmpty(), vm, library, downloads, nav::navigateUp, ::openWeb)
+                }
+                composable("web?q={q}", listOf(navArgument("q") { type = NavType.StringType; defaultValue = "" })) { entry ->
+                    WebScreen(entry.arguments?.getString("q").orEmpty(), vm::download, vm::say, nav::navigateUp)
+                }
+                composable("playlist/{id}/waiting", listOf(navArgument("id") { type = NavType.LongType })) { entry ->
+                    val id = entry.arguments?.getLong("id") ?: 0
+                    WaitingSongsScreen(
+                        playlists.firstOrNull { it.id == id }?.name.orEmpty(), waiting[id].orEmpty(), nav::navigateUp, importActions.scanDevice,
+                        { forgetting = id }, onlineState.previewUrl, vm::togglePreview, vm.online::stopPreview, ::openOnline, vm::say,
+                    )
+                }
+                composable("playlist/{id}/add", listOf(navArgument("id") { type = NavType.LongType })) { entry ->
+                    val id = entry.arguments?.getLong("id") ?: 0
+                    val songs by remember(id) { vm.playlistSongs(id) }.collectAsStateWithLifecycle(null)
+                    val name = playlists.firstOrNull { it.id == id }?.name.orEmpty()
+                    songs?.let { inside ->
+                        PickSongsScreen(name, library.songs, remember(inside) { inside.mapTo(HashSet()) { it.id } }, nav::navigateUp) {
+                            nav.navigateUp()
+                            vm.addToPlaylist(id, name, it)
+                        }
+                    }
+                }
+                composable("favorites") {
+                    DetailScreen(
+                        "Favoritas", songCount(library.favorites.size), null, Icons.Rounded.Favorite, library.favorites, actions(),
+                        nav::navigateUp, emptyText = "Toque no coração de uma música para guardá-la aqui.",
+                    )
+                }
+                composable("artist?name={name}", listOf(navArgument("name") { type = NavType.StringType; defaultValue = "" })) { entry ->
+                    val name = entry.arguments?.getString("name").orEmpty()
+                    val artist = library.artists.firstOrNull { it.name.equals(name, ignoreCase = true) }
+                    DetailScreen(
+                        artist?.displayName ?: name, songCount(artist?.songs?.size ?: 0), artist?.artworkPath, Icons.Rounded.Person,
+                        artist?.songs.orEmpty(), actions(), nav::navigateUp, roundArt = true,
+                    )
+                }
+                composable("album?key={key}", listOf(navArgument("key") { type = NavType.StringType; defaultValue = "" })) { entry ->
+                    val key = entry.arguments?.getString("key").orEmpty()
+                    val album = library.albums.firstOrNull { it.key == key }
+                    DetailScreen(
+                        album?.displayName ?: key.substringBefore('\u001F'),
+                        listOfNotNull(album?.takeIf { it.key.isNotEmpty() }?.displayArtist, songCount(album?.songs?.size ?: 0)).joinToString("\n"),
+                        album?.artworkPath, Icons.Rounded.Album, album?.songs.orEmpty(), actions(), nav::navigateUp,
+                    )
+                }
+                composable("playlist/{id}", listOf(navArgument("id") { type = NavType.LongType })) { entry ->
+                    val id = entry.arguments?.getLong("id") ?: 0
+                    val songs by remember(id) { vm.playlistSongs(id) }.collectAsStateWithLifecycle(emptyList())
+                    val summary = playlists.firstOrNull { it.id == id }
+                    val name = summary?.name.orEmpty()
+                    DetailScreen(
+                        name, songCount(songs.size) + if (songs.isEmpty()) "" else " · " + formatDuration(songs.sumOf { it.playMs }), summary?.artworkPath, Icons.AutoMirrored.Rounded.QueueMusic, songs,
+                        actions(PlaylistContext(id)), nav::navigateUp,
+                        emptyText = if (id in waiting) "Nenhuma música desta lista está no celular ainda." else "Esta playlist ainda está vazia.",
+                        menuItems = listOf("Editar nome e capa" to { editing = id }, "Excluir playlist" to { deleting = id to name }),
+                        onAddSongs = { nav.navigate("playlist/$id/add") }, onReorder = { vm.reorderPlaylist(id, it) },
+                        waiting = waiting[id]?.size ?: 0, onWaiting = { nav.navigate("playlist/$id/waiting") },
+                    )
+                }
+            }
+        }
+
+        // Permanece com a última música durante a animação de fechar.
+        var lastSong by remember { mutableStateOf<Song?>(null) }
+        if (current != null) lastSong = current
+        AnimatedVisibility(
+            showPlayer && current != null,
+            enter = slideInVertically(tween(320)) { it } + fadeIn(tween(200)), exit = slideOutVertically(tween(260)) { it } + fadeOut(tween(260)),
+        ) {
+            BackHandler { setShowPlayer(false) }
+            lastSong?.let { PlayerTheme(it.artworkPath) {
+                PlayerScreen(
+                    it, library.byId, playerState, vm.player, settings.visualEffects, { setShowPlayer(false) }, vm::toggleFavorite,
+                    { song -> choosePlaylistFor = listOf(song) },
+                    { song -> menu = MenuTarget(song, fromPlayer = true) }, vm::lyrics, vm::setLyricsOffset, settings.liveLyrics,
+                    settings.translateLyrics, { on -> vm.updateSettings { it.copy(translateLyrics = on) } }, vm::translateLyrics, ::share, { sharing = it },
+                )
+            } }
+        }
+        AnimatedVisibility(!splashDone, enter = fadeIn(tween(0)), exit = fadeOut(tween(350))) { Splash(onSplashDone) }
+    }
+
+    if (showImport) ImportSheet(importActions, { openOnline("") }, { spotifyAddress = "" }) { showImport = false }
+    spotifyAddress?.let { link -> key(link) { SpotifyDialog(link, { spotifyAddress = null }) { text -> vm.readSpotify(text) { listToCreate = it } } } }
+    if (readingSpotify) AlertDialog({}, title = { Text("Lendo a lista no Spotify…") }, text = { LinearProgressIndicator(Modifier.fillMaxWidth()) }, confirmButton = {})
+    menu?.let { target ->
+        // Usa a versão atual da música, para o coração refletir o estado real.
+        SongMenu(
+            target.copy(song = library.byId[target.song.id] ?: target.song), vm, { menu = null }, { choosePlaylistFor = listOf(it) },
+            { setShowPlayer(false); openArtist(it.artist) }, { setShowPlayer(false); openAlbum(it.albumKey) }, { removing = listOf(it) },
+            ::share, { showSleep = true }, { showEqualizer = true }, { editingSong = it.id },
+            { if (it.id in missingIds) unavailable = it else { setShowPlayer(false); nav.navigate("trim/${it.id}") } }, { showTv = true },
+        )
+    }
+    sharing?.let { ShareSheet(it, vm::say) { sharing = null } }
+    if (showSleep) SleepSheet(vm.sleepTimer, vm::say) { showSleep = false }
+    if (showEqualizer) EqualizerSheet(settings, vm::updateSettings) { showEqualizer = false }
+    choosePlaylistFor?.let { songs ->
+        AddToPlaylistSheet(
+            playlists, { choosePlaylistFor = null }, { choosePlaylistFor = null; newPlaylistWith = songs },
+        ) { vm.addToPlaylist(it.id, it.name, songs); choosePlaylistFor = null }
+    }
+    newPlaylistWith?.let { songs -> NameDialog("Nova playlist", "Criar", onDismiss = { newPlaylistWith = null }) { vm.createPlaylist(it, songs) { id -> nav.navigate("playlist/$id") } } }
+    listToCreate?.let { list ->
+        NameDialog("Playlist com ${songCount(list.songs.size)}", "Criar", list.name, { listToCreate = null }) { name ->
+            vm.createFromList(name, list) { id -> nav.navigate("playlist/$id") }
+        }
+    }
+    forgetting?.let { id ->
+        ConfirmDialog(
+            "Esquecer as que faltam?", "A playlist fica só com as músicas que já estão nela e não será mais completada sozinha.",
+            "Esquecer", { forgetting = null },
+        ) { vm.forgetList(id); nav.navigateUp() }
+    }
+    editingSong?.let(library.byId::get)?.let { song ->
+        val others = remember(song.id, library) { if (song.album.isBlank()) emptyList() else library.songs.filter { it.id != song.id && it.albumKey == song.albumKey } }
+        EditSongDialog(song, others, { editingSong = null }) { edit, more -> vm.editSong(song, edit, more) }
+    }
+    if (showTv) TvSheet(tvName, settings.tvLayout, { on -> vm.updateSettings { it.copy(tvLayout = on) } }, vm::say) { showTv = false }
+    backupWork?.let { BackupProgress(it.label, it.progress) }
+    restored?.let { RestoredDialog(it, importActions.scanDevice) { vm.restored.value = null } }
+    editing?.let { id ->
+        playlists.firstOrNull { it.id == id }?.let { p ->
+            EditPlaylistDialog(p, { editing = null }) { name, cover, remove -> vm.editPlaylist(id, name, cover, remove) }
+        }
+    }
+    unavailable?.let { song ->
+        ConfirmDialog(
+            "Arquivo não encontrado",
+            "“${song.title}” foi apagada, movida ou está em um cartão de memória removido. Se o arquivo voltar, ela toca normalmente.",
+            "Remover da biblioteca", { unavailable = null },
+        ) { vm.removeSongs(listOf(song)) }
+    }
+    deleting?.let { (id, name) ->
+        ConfirmDialog("Excluir “$name”?", "As músicas continuam na sua biblioteca.", "Excluir", { deleting = null }) {
+            nav.popBackStack(); vm.deletePlaylist(id, name)
+        }
+    }
+    removing?.let { songs ->
+        ConfirmDialog(
+            "Remover da biblioteca?",
+            if (songs.first().isOnlyCopy) "“${songs.first().title}” foi baixada por dentro do app e será apagada de vez."
+            else "“${songs.first().title}” sai do app e das playlists. O arquivo original não é apagado do celular.",
+            "Remover", { removing = null },
+        ) { vm.removeSongs(songs) }
+    }
+    missing?.let { songs ->
+        ConfirmDialog(
+            "${songCount(songs.size)} sem arquivo",
+            "O arquivo foi apagado, movido ou está em um cartão de memória removido. Se for o cartão, coloque-o de volta em vez de remover.\n\n" +
+                songs.take(5).joinToString("\n") { "• ${it.title}" } + if (songs.size > 5) "\n• e mais ${songs.size - 5}" else "",
+            "Remover da biblioteca", { missing = null },
+        ) { vm.removeSongs(songs) }
+    }
+}
+
+/** Abre sempre a tela principal da aba, e não uma pesquisa ou álbum que ficou aberto antes. */
+private fun NavHostController.openTab(tab: Tab) = navigate(tab.route) {
+    popUpTo(graph.findStartDestination().id)
+    launchSingleTop = true
+}
+
+@Composable
+private fun BottomBar(nav: NavHostController) {
+    val entry by nav.currentBackStackEntryAsState()
+    // Telas internas (artista, busca...) mantêm marcada a aba de onde o usuário veio.
+    var selected by rememberSaveable { mutableStateOf(Tab.HOME) }
+    Tab.entries.firstOrNull { it.route == entry?.destination?.route }?.let { if (it != selected) selected = it }
+    NavigationBar(containerColor = Color.Transparent) {
+        Tab.entries.forEach { tab ->
+            NavigationBarItem(
+                tab == selected,
+                {
+                    if (tab == selected) {
+                        nav.popBackStack(tab.route, inclusive = false)
+                    } else {
+                        nav.openTab(tab)
+                    }
+                },
+                { Icon(tab.icon, null) }, label = { Text(tab.label, maxLines = 1) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun ImportBar(progress: ImportProgress) = Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
+    Text("Adicionando músicas: ${progress.done + 1} de ${progress.total}", style = MaterialTheme.typography.bodyMedium)
+    LinearProgressIndicator({ progress.done / progress.total.toFloat() }, Modifier.fillMaxWidth().padding(top = 6.dp))
+}
+
+@Composable
+private fun DownloadBar(downloads: List<ActiveDownload>, onCancel: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                if (downloads.size == 1) "Baixando “${downloads[0].label}”" else "Baixando ${downloads.size} músicas",
+                maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium,
+            )
+            val known = downloads.mapNotNull { it.progress }
+            val bar = Modifier.fillMaxWidth().padding(top = 6.dp)
+            if (known.size == downloads.size) LinearProgressIndicator({ known.average().toFloat() }, bar) else LinearProgressIndicator(bar)
+        }
+        TextButton(onCancel) { Text("Cancelar") }
+    }
+}
+
+/** Abertura com a identidade da marca. */
+@Composable
+private fun Splash(onDone: () -> Unit) {
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { shown = true; delay(1300); onDone() }
+    Box(
+        Modifier.fillMaxSize().background(Brand.Black).background(Brush.radialGradient(listOf(Color(0xFF2C0A63), Color.Transparent))),
+        contentAlignment = Alignment.Center,
+    ) {
+        AnimatedVisibility(shown, enter = fadeIn(tween(450)) + slideInVertically(tween(450)) { it / 12 }) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Image(painterResource(R.drawable.logo_mark), null, Modifier.width(230.dp))
+                Wordmark(42.sp, Modifier.padding(top = 18.dp), first = Color.White)
+                Text("Suas músicas, sempre com você!", Modifier.padding(top = 4.dp), color = Color.White, style = MaterialTheme.typography.bodyLarge)
+                Equalizer(true, Modifier.padding(top = 30.dp).width(230.dp).height(40.dp), bars = 26)
+            }
+        }
+    }
+}
