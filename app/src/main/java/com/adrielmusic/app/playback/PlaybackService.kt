@@ -33,6 +33,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.guava.future
@@ -67,7 +68,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
-        player = ExoPlayer.Builder(this, equalizedRenderers(this, eq))
+        player = ExoPlayer.Builder(this, equalizedRenderers(this, eq, app.karaoke.voice, main = true))
             .setMediaSourceFactory(DefaultMediaSourceFactory(this, seekableExtractors()))
             .setAudioAttributes(
                 AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
@@ -76,10 +77,12 @@ class PlaybackService : MediaSessionService() {
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
         player.addListener(listener)
-        mixer = Mixer(this, player, eq, app.sleepTimer, scope)
+        mixer = Mixer(this, player, eq, app.karaoke.voice, app.sleepTimer, scope)
         player.addListener(mixer)
         scope.launch { app.sleepTimer.state.collect { player.pauseAtEndOfMediaItems = it == SleepTimer.EndOfSong } }
         scope.launch { app.settings.settings.map { it.evenVolume }.distinctUntilChanged().collect { updateLevel() } }
+
+        scope.launch { combine(app.karaoke.mode, app.karaoke.ready) { mode, ready -> mode to ready.keys }.distinctUntilChanged().collect { updateVoice() } }
 
         val openApp = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_OPEN_PLAYER, true),
@@ -158,7 +161,7 @@ class PlaybackService : MediaSessionService() {
             else songs.indexOfFirst { it.id == saved.songIds.getOrNull(saved.index) }
         val valid = index in songs.indices
         return MediaSession.MediaItemsWithStartPosition(
-            songs.map(Song::toMediaItem), if (valid) index else 0, if (valid) saved.positionMs else 0,
+            songs.map { it.toPlayingItem() }, if (valid) index else 0, if (valid) saved.positionMs else 0,
         )
     }
 
@@ -181,6 +184,34 @@ class PlaybackService : MediaSessionService() {
     }
 
     private val levels = HashMap<Long, Float>()
+
+    /** A versão que deve tocar agora: a do karaokê, se houver uma preparada, ou a original. */
+    private fun Song.toPlayingItem(): MediaItem = toMediaItem().let { item ->
+        app.karaoke.file(fileKey)?.let { item.buildUpon().setUri(it.toUri()).build() } ?: item
+    }
+
+    private val MediaItem.isKaraoke get() = app.karaoke.owns(localConfiguration?.uri?.path)
+    private var changingVoice = false
+
+    /** Troca na fila as músicas preparadas, no mesmo ponto; nas outras, a voz é reduzida na hora. */
+    private suspend fun updateVoice() {
+        val items = (0 until player.mediaItemCount).map(player::getMediaItemAt)
+        if (app.karaoke.ready.value.isNotEmpty() || items.any { it.isKaraoke }) {
+            refresh(app.repository.songsInOrder(items.mapNotNull { it.mediaId.toLongOrNull() }.distinct()))
+        }
+        reduceVoice()
+    }
+
+    private fun refresh(songs: List<Song>) {
+        changingVoice = true
+        player.refreshQueue(songs.map { it.toPlayingItem() })
+        changingVoice = false
+        reduceVoice()
+    }
+
+    private fun reduceVoice() {
+        app.karaoke.voice.amount = if (player.currentMediaItem?.isKaraoke == true) 0f else app.karaoke.mode.value.cut
+    }
 
     private fun saveQueue() {
         if (!app.settings.settings.value.rememberQueue) return
@@ -205,8 +236,12 @@ class PlaybackService : MediaSessionService() {
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            // Trocar a versão da mesma música não é começar outra audição.
+            if (changingVoice) return
             listens.onSongChanged(mediaItem?.mediaId?.toLongOrNull())
             updateLevel()
+            app.karaoke.voice.songChanged()
+            reduceVoice()
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) = listens.onPlaying(isPlaying, durationMs)
@@ -236,6 +271,17 @@ class PlaybackService : MediaSessionService() {
 
         /** Arquivo apagado ou corrompido: pula para o próximo, sem entrar em ciclo infinito. */
         override fun onPlayerError(error: PlaybackException) {
+            val item = player.currentMediaItem
+            if (item?.isKaraoke == true) {
+                // A versão preparada se perdeu: volta à original, que toca do mesmo ponto.
+                scope.launch {
+                    val song = app.repository.songsInOrder(listOfNotNull(item.mediaId.toLongOrNull())).firstOrNull() ?: return@launch
+                    app.karaoke.delete(listOf(song.fileKey))
+                    refresh(listOf(song))
+                    player.prepare()
+                }
+                return
+            }
             consecutiveErrors++
             if (player.hasNextMediaItem() && consecutiveErrors < player.mediaItemCount) {
                 player.seekToNextMediaItem()
@@ -258,7 +304,8 @@ class PlaybackService : MediaSessionService() {
         override fun onCustomCommand(
             session: MediaSession, controller: MediaSession.ControllerInfo, command: SessionCommand, args: Bundle,
         ): ListenableFuture<SessionResult> = scope.future {
-            suspend fun items() = app.repository.songsInOrder(args.getLongArray("ids")?.toList().orEmpty()).map(Song::toMediaItem)
+            suspend fun songs() = app.repository.songsInOrder(args.getLongArray("ids")?.toList().orEmpty())
+            suspend fun items() = songs().map { it.toPlayingItem() }
             when (command.customAction) {
                 QueueCommand.PLAY -> player.playQueue(
                     items(), args.getInt("index"), if (args.containsKey("shuffle")) args.getBoolean("shuffle") else player.shuffleModeEnabled,
@@ -266,7 +313,7 @@ class PlaybackService : MediaSessionService() {
                 QueueCommand.ADD -> player.addToQueue(items(), next = args.getBoolean("next"))
                 QueueCommand.MOVE -> player.moveInQueue(args.getInt("from"), args.getInt("to"))
                 QueueCommand.CLEAR -> player.clearQueue()
-                QueueCommand.REFRESH -> player.refreshQueue(items())
+                QueueCommand.REFRESH -> refresh(songs())
                 else -> return@future SessionResult(SessionError.ERROR_NOT_SUPPORTED)
             }
             SessionResult(SessionResult.RESULT_SUCCESS)
@@ -276,7 +323,7 @@ class PlaybackService : MediaSessionService() {
         override fun onAddMediaItems(
             mediaSession: MediaSession, controller: MediaSession.ControllerInfo, mediaItems: List<MediaItem>,
         ): ListenableFuture<List<MediaItem>> = scope.future {
-            app.repository.songsInOrder(mediaItems.mapNotNull { it.mediaId.toLongOrNull() }).map(Song::toMediaItem)
+            app.repository.songsInOrder(mediaItems.mapNotNull { it.mediaId.toLongOrNull() }).map { it.toPlayingItem() }
         }
 
         /** Botão "play" do fone ou do sistema com o app fechado: retoma de onde parou. */

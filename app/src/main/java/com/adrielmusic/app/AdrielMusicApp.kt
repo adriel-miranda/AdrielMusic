@@ -12,6 +12,7 @@ import com.adrielmusic.app.data.MIGRATION_4_5
 import com.adrielmusic.app.data.MIGRATION_5_6
 import com.adrielmusic.app.data.MIGRATION_6_7
 import com.adrielmusic.app.online.Downloader
+import com.adrielmusic.app.playback.Karaoke
 import com.adrielmusic.app.playback.SleepTimer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -26,6 +27,7 @@ class AdrielMusicApp : Application() {
         val db = Room.databaseBuilder(this, MusicDatabase::class.java, "music.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7).build()
         MusicRepository(this, db.dao(), scope)
     }
+    val karaoke by lazy { Karaoke(this, settings, scope) }
     val downloader by lazy {
         Downloader(repository, scope)
     }

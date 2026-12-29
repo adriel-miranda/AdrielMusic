@@ -4,6 +4,7 @@ import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Share
 import android.content.Intent
@@ -154,6 +155,8 @@ fun SongMenu(
         }
         SheetAction(Icons.Rounded.Edit, "Editar informações", onClick = action { onEdit(song) })
         SheetAction(Icons.Rounded.ContentCut, "Cortar música", if (song.isTrimmed) "Tocando só um trecho" else null, onClick = action { onTrim(song) })
+        val (karaoke, karaokeDetail) = vm.karaoke.describe(song)
+        SheetAction(Icons.Rounded.Mic, karaoke, karaokeDetail, onClick = action { vm.karaoke.act(song, vm::say) })
         SheetAction(Icons.Rounded.Person, "Ver artista", onClick = action { onOpenArtist(song) })
         SheetAction(Icons.Rounded.Album, "Ver álbum", onClick = action { onOpenAlbum(song) })
         SheetAction(Icons.Rounded.Delete, "Remover da biblioteca", onClick = action { onRemove(song) })

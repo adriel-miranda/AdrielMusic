@@ -81,6 +81,7 @@ import com.adrielmusic.app.online.spotifyLink
 import com.adrielmusic.app.data.TopSong
 import com.adrielmusic.app.data.albumKey
 import com.adrielmusic.app.online.ActiveDownload
+import com.adrielmusic.app.playback.KaraokeWork
 import com.adrielmusic.app.ui.screens.DetailScreen
 import com.adrielmusic.app.ui.screens.HomeScreen
 import com.adrielmusic.app.ui.screens.LibraryFilter
@@ -116,6 +117,8 @@ fun AppRoot(
     val playerState by vm.player.state.collectAsStateWithLifecycle()
     val progress by vm.importProgress.collectAsStateWithLifecycle()
     val downloads by vm.downloads.collectAsStateWithLifecycle()
+    val karaokeWork by vm.karaoke.work.collectAsStateWithLifecycle()
+    val karaokeReady by vm.karaoke.ready.collectAsStateWithLifecycle()
     val missingIds by vm.missing.collectAsStateWithLifecycle()
     val listening by vm.listening.collectAsStateWithLifecycle()
     val nav = rememberNavController()
@@ -193,6 +196,7 @@ fun AppRoot(
             bottomBar = {
                 Column(Modifier.background(MaterialTheme.colorScheme.surfaceContainerLow)) {
                     progress?.let { ImportBar(it) }
+                    karaokeWork.firstOrNull()?.let { KaraokeBar(it, karaokeWork.size) { karaokeWork.forEach { w -> vm.karaoke.cancel(w.songId) } } }
                     if (downloads.isNotEmpty()) DownloadBar(downloads.values.toList(), vm::cancelDownloads)
                     if (current != null) MiniPlayer(current, playerState, vm.player) { setShowPlayer(true) }
                     BottomBar(nav)
@@ -238,7 +242,7 @@ fun AppRoot(
                     SettingsScreen(
                         settings, library.songs.size, library.songs.count { it.isOnlyCopy }, vm::updateSettings, importActions.pickFiles,
                         importActions.scanDevice, { vm.findMissing { missing = it } }, { vm.removeSongs(library.songs) }, vm::clearListening,
-                        { showEqualizer = true }, { nav.navigate("duplicates") }, { nav.navigate("backup") }, { showTv = true }, nav::navigateUp,
+                        { showEqualizer = true }, { nav.navigate("duplicates") }, { nav.navigate("backup") }, { showTv = true }, karaokeReady.size, karaokeReady.values.sum(), vm.karaoke::deleteAll, nav::navigateUp,
                     )
                 }
                 composable("backup") {
@@ -337,7 +341,7 @@ fun AppRoot(
                     it, library.byId, playerState, vm.player, settings.visualEffects, { setShowPlayer(false) }, vm::toggleFavorite,
                     { song -> choosePlaylistFor = listOf(song) },
                     { song -> menu = MenuTarget(song, fromPlayer = true) }, vm::lyrics, vm::setLyricsOffset, settings.liveLyrics,
-                    settings.translateLyrics, { on -> vm.updateSettings { it.copy(translateLyrics = on) } }, vm::translateLyrics, ::share, { sharing = it },
+                    settings.translateLyrics, { on -> vm.updateSettings { it.copy(translateLyrics = on) } }, vm::translateLyrics, ::share, { sharing = it }, vm.karaoke, vm::say,
                 )
             } }
         }
@@ -451,6 +455,17 @@ private fun BottomBar(nav: NavHostController) {
 private fun ImportBar(progress: ImportProgress) = Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
     Text("Adicionando músicas: ${progress.done + 1} de ${progress.total}", style = MaterialTheme.typography.bodyMedium)
     LinearProgressIndicator({ progress.done / progress.total.toFloat() }, Modifier.fillMaxWidth().padding(top = 6.dp))
+}
+
+@Composable
+private fun KaraokeBar(work: KaraokeWork, total: Int, onCancel: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Preparando karaokê: “${work.title}”" + if (total > 1) " e mais ${total - 1}" else "", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+            LinearProgressIndicator({ work.progress ?: 0f }, Modifier.fillMaxWidth().padding(top = 6.dp))
+        }
+        TextButton(onCancel) { Text("Cancelar") }
+    }
 }
 
 @Composable

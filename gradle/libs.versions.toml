@@ -27,6 +27,7 @@ compose-material3 = { module = "androidx.compose.material3:material3" }
 compose-icons = { module = "androidx.compose.material:material-icons-extended" }
 compose-test = { module = "androidx.compose.ui:ui-test-junit4" }
 compose-test-manifest = { module = "androidx.compose.ui:ui-test-manifest" }
+onnxruntime = { module = "com.microsoft.onnxruntime:onnxruntime-android", version = "1.22.0" }
 mlkit-translate = { module = "com.google.mlkit:translate", version = "17.0.3" }
 mlkit-language = { module = "com.google.mlkit:language-id", version = "17.0.6" }
 media3-exoplayer = { module = "androidx.media3:media3-exoplayer", version.ref = "media3" }

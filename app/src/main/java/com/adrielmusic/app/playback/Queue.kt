@@ -71,7 +71,7 @@ fun ExoPlayer.moveInQueue(from: Int, to: Int) {
     if (shuffleModeEnabled) setPlayOrder(playOrder().toMutableList().apply { add(to, removeAt(from)) }) else moveMediaItem(from, to)
 }
 
-/** Atualiza na fila as músicas que o usuário editou ou cortou, sem mudar a ordem. */
+/** Atualiza na fila as músicas editadas, cortadas ou com outra versão da voz, sem mudar a ordem nem o ponto em que estão. */
 @OptIn(UnstableApi::class)
 fun ExoPlayer.refreshQueue(items: List<MediaItem>) {
     val byId = items.associateBy { it.mediaId }
@@ -79,12 +79,13 @@ fun ExoPlayer.refreshQueue(items: List<MediaItem>) {
     for (i in 0 until mediaItemCount) {
         val old = getMediaItemAt(i)
         val new = byId[old.mediaId]?.takeIf { it != old } ?: continue
-        if (new.clippingConfiguration == old.clippingConfiguration) replaceMediaItem(i, new) else replaceTrimmed(i, old, new)
+        val sameSound = new.clippingConfiguration == old.clippingConfiguration && new.localConfiguration?.uri == old.localConfiguration?.uri
+        if (sameSound) replaceMediaItem(i, new) else replaceTrimmed(i, old, new)
     }
     if (order != null) setPlayOrder(order)
 }
 
-/** O player ignora um corte novo em música já carregada; é preciso pôr outra no lugar, no mesmo ponto. */
+/** O player ignora um corte ou arquivo novo em música já carregada; é preciso pôr outra no lugar, no mesmo ponto. */
 @OptIn(UnstableApi::class)
 private fun ExoPlayer.replaceTrimmed(index: Int, old: MediaItem, new: MediaItem) {
     val now = old.clippingConfiguration.startPositionMs + currentPosition

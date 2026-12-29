@@ -8,12 +8,13 @@ Reprodutor de músicas para Android que toca os arquivos do celular, sem interne
 <br><sub>Músicas, artistas, capas e letra das imagens são fictícios.</sub>
 </p>
 
-> **In English:** AdrielMusic is an offline-first Android music player written in Kotlin with Jetpack Compose, Media3 and Room. It features synced lyrics with on-device translation, karaoke mode, a dedicated TV layout, crossfade, loudness normalization, a 5-band equalizer, listening stats, backups and a home screen widget. The interface is in Brazilian Portuguese.
+> **In English:** AdrielMusic is an offline-first Android music player written in Kotlin with Jetpack Compose, Media3 and Room. It features synced lyrics with on-device translation, karaoke mode with on-device vocal removal, a dedicated TV layout, crossfade, loudness normalization, a 5-band equalizer, listening stats, backups and a home screen widget. The interface is in Brazilian Portuguese.
 
 ## O que ele faz
 
 - **Biblioteca**: músicas, artistas, álbuns, playlists, favoritas, repetidas e pesquisa. Gravações de voz ficam de fora.
 - **Letra acompanhando a música**, com tradução feita no aparelho e **karaokê** em tela cheia.
+- **Karaokê sem a voz do cantor**: na hora ou com uma rede neural que roda no próprio aparelho.
 - **Som**: equalizador, transição suave, volume equilibrado, velocidade e timer para dormir.
 - **Tela própria para televisão**, com capa, letra e próximas músicas.
 - **Mais ouvidas, retrospectiva, metas e conquistas**, calculadas no aparelho.
@@ -24,7 +25,7 @@ Reprodutor de músicas para Android que toca os arquivos do celular, sem interne
 
 ## Tecnologias
 
-Kotlin, Jetpack Compose, Media3 (ExoPlayer, sessão de mídia e Transformer), Room, Coroutines, Coil e Google ML Kit. Android 8.0 (API 26) ou mais novo.
+Kotlin, Jetpack Compose, Media3 (ExoPlayer, sessão de mídia e Transformer), Room, Coroutines, Coil, Google ML Kit e ONNX Runtime. Android 8.0 (API 26) ou mais novo.
 
 ## Como rodar
 
@@ -70,6 +71,17 @@ Cole o link de uma playlist, álbum ou música (ou use Compartilhar no Spotify).
 O player mostra o verso atual e o próximo enquanto a música toca; um toque abre a letra inteira, que rola sozinha. Tocar em um verso leva a música até ele, e **Adiantar/Atrasar letra** corrige a sincronia daquela música. As letras vêm do LRCLIB, pelo título e artista, e ficam guardadas para uso sem internet. Músicas sem os tempos no acervo mostram a letra parada. A busca automática pode ser desligada em Configurações.
 
 O botão de traduzir, na tela da letra, mostra o português embaixo de cada verso. A tradução é feita no aparelho pelo Google ML Kit; o tradutor de cada idioma (cerca de 30 MB) é baixado uma vez, só depois de o usuário aceitar. O ML Kit envia ao Google dados técnicos de uso, sem a letra.
+
+### Karaokê sem a voz
+
+No karaokê, o botão da voz oferece **Com a voz**, **Voz baixinha** (serve de guia) e **Sem a voz**. A escolha fica guardada e só vale dentro do karaokê. Há dois jeitos de tirar a voz, os dois no próprio aparelho e sem mexer no arquivo original:
+
+- **Na hora** (`playback/VoiceReducer.kt`): apaga o que toca igual nos dois lados do estéreo, onde a voz quase sempre está, e preserva os graves. Funciona em qualquer música estéreo, sem espera. Em gravação mono não há o que separar, e o app avisa.
+- **Preparar karaokê** (`playback/VoiceSeparator.kt`, `playback/Karaoke.kt`): a rede neural Spleeter, da Deezer, separa a voz dos instrumentos e grava as duas versões (sem voz e com ela baixinha), cerca de 2,4 MB por minuto de música. O app precisa ficar aberto até terminar. Fica no menu da música e no karaokê; as Configurações mostram o espaço usado e apagam tudo.
+
+Em 16 trechos do conjunto MUSDB18, a sobra de voz caiu 14 dB (mediana) no modo na hora e 16,5 dB no preparado, que também preserva bem mais os instrumentos (SDR de 5,7 e 10,8 dB). Algumas gravações deixam mais voz que outras. Testado no emulador, ainda não em um celular real.
+
+`assets/karaoke.onnx` junta as redes de voz e de acompanhamento do modelo `spleeter:2stems` com pesos em 8 bits: recebe a magnitude de 512 quadros de 1024 frequências por canal e devolve a parte que é instrumento.
 
 ### Som
 
@@ -134,7 +146,10 @@ app/src/main/java/com/adrielmusic/app/
 │   ├── ListenTracker.kt       conta o tempo ouvido de cada música
 │   ├── Queue.kt               ordem da fila, inclusive no modo aleatório
 │   ├── PlayerConnection.kt    comandos da interface para o serviço
-│   └── Mixer.kt, Equalizer.kt, Loudness.kt, SleepTimer.kt
+│   ├── Karaoke.kt             escolha da voz e karaokês preparados
+│   ├── VoiceReducer.kt        redução da voz na hora
+│   ├── VoiceSeparator.kt      separação com a rede neural
+│   └── Mixer.kt, Equalizer.kt, Loudness.kt, SleepTimer.kt, Spectrum.kt
 ├── tv/                        tela própria na televisão
 ├── share/                     cartões para compartilhar
 ├── widget/                    widget da tela inicial
@@ -163,8 +178,8 @@ O histórico, as playlists e as músicas ficam no aparelho. A internet é usada 
 
 Desenvolvido com ajuda de inteligência artificial: a ideia, a identidade visual e as decisões são do autor, com código escrito em conjunto com o Claude.
 
-Projeto independente, sem vínculo com Spotify, Instagram, Google, LRCLIB, Openverse, Jamendo ou Internet Archive.
+Projeto independente, sem vínculo com Spotify, Instagram, Google, LRCLIB, Openverse, Jamendo, Internet Archive ou Deezer.
 
 ## Licença
 
-Código sob a [licença MIT](LICENSE). A fonte Montserrat segue a SIL Open Font License 1.1 (`MONTSERRAT-OFL.txt`). O Google ML Kit segue os termos do Google. O nome e o logotipo AdrielMusic identificam este app; se publicar uma versão modificada, use outros.
+Código sob a [licença MIT](LICENSE). A fonte Montserrat segue a SIL Open Font License 1.1 (`MONTSERRAT-OFL.txt`). O Google ML Kit segue os termos do Google. O modelo de separação de voz vem do [Spleeter](https://github.com/deezer/spleeter), da Deezer, na conversão para ONNX do projeto [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx). O código do Spleeter usa a licença MIT (`SPLEETER-LICENSE.txt`); a Deezer publica o modelo no mesmo repositório, sem indicar uma licença própria para ele. O nome e o logotipo AdrielMusic identificam este app; se publicar uma versão modificada, use outros.

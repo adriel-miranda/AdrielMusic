@@ -108,6 +108,7 @@ import androidx.media3.common.Player
 import com.adrielmusic.app.data.Lyrics
 import com.adrielmusic.app.data.Song
 import com.adrielmusic.app.data.parseLrc
+import com.adrielmusic.app.playback.Karaoke
 import com.adrielmusic.app.playback.PlayerConnection
 import com.adrielmusic.app.playback.PlayerState
 import com.adrielmusic.app.ui.Artwork
@@ -181,7 +182,7 @@ fun PlayerScreen(
     onClose: () -> Unit, onFavorite: (Song) -> Unit, onAddToPlaylist: (Song) -> Unit, onMenu: (Song) -> Unit,
     findLyrics: suspend (Song) -> Result<Lyrics?>, onLyricsOffset: (Song, Long) -> Unit, liveLyrics: Boolean,
     translate: Boolean, onTranslate: (Boolean) -> Unit, translateLyrics: suspend (Song, Lyrics, Boolean) -> LyricsTranslation, onShare: (Song) -> Unit,
-    onShareLyrics: (LyricsShare) -> Unit,
+    onShareLyrics: (LyricsShare) -> Unit, karaoke: Karaoke, say: (String) -> Unit,
 ) {
     var showQueue by rememberSaveable { mutableStateOf(false) }
     var showLyrics by rememberSaveable { mutableStateOf(false) }
@@ -251,7 +252,7 @@ fun PlayerScreen(
     AnimatedVisibility(showLyrics, enter = slideInVertically { it / 3 } + fadeIn(), exit = slideOutVertically { it / 3 } + fadeOut()) {
         BackHandler { showLyrics = false }
         LyricsScreen(
-            song, lyrics, lines, currentLine, shift, state, player, translate, if (translate) translation else null, onTranslate, { download++ },
+            song, lyrics, lines, currentLine, shift, state, player, translate, if (translate) translation else null, onTranslate, { download++ }, karaoke, say,
             onOffset = { ms -> lyrics = lyrics?.map { it?.copy(offsetMs = ms) }; onLyricsOffset(song, ms) },
             onRetry = { lyricsAttempt++ }, onShare = onShareLyrics, onClose = { showLyrics = false },
         )

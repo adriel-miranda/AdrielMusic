@@ -26,21 +26,39 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.semantics.Role
 import androidx.lifecycle.repeatOnLifecycle
 import com.adrielmusic.app.data.LyricLine
 import com.adrielmusic.app.data.Song
+import com.adrielmusic.app.playback.Karaoke
 import com.adrielmusic.app.playback.PlayerConnection
 import com.adrielmusic.app.playback.PlayerState
+import com.adrielmusic.app.playback.VoiceMode
+import com.adrielmusic.app.ui.act
+import com.adrielmusic.app.ui.describe
 import kotlinx.coroutines.delay
 
 /** Letra em tela cheia com o celular deitado. Nas pausas, avisa quando a voz vai entrar. */
 @Composable
 fun KaraokeScreen(
-    song: Song, lines: List<LyricLine>, current: Int, verses: Map<String, String>, offsetMs: Long, state: PlayerState, player: PlayerConnection, onClose: () -> Unit,
+    song: Song, lines: List<LyricLine>, current: Int, verses: Map<String, String>, offsetMs: Long, state: PlayerState, player: PlayerConnection,
+    karaoke: Karaoke, say: (String) -> Unit, onClose: () -> Unit,
 ) {
     BackHandler(onBack = onClose)
     LocalActivity.current?.let { FullScreen(it) }
+    // A voz muda só enquanto o karaokê está aberto.
+    DisposableEffect(karaoke) { karaoke.open(); onDispose { karaoke.close() } }
     KeepScreenOn(true)
+    val mode by karaoke.mode.collectAsStateWithLifecycle()
+    var choosing by rememberSaveable { mutableStateOf(false) }
     val next = (current + 1 until lines.size).firstOrNull { lines[it].text.isNotEmpty() }
     val now = lines.getOrNull(current)?.text.orEmpty()
     val countdown = rememberCountdown(next?.takeIf { now.isEmpty() }?.let { lines[it].timeMs + offsetMs }, state, player)
@@ -55,9 +73,11 @@ fun KaraokeScreen(
                         "${song.title} · ${song.displayArtist}", Modifier.weight(1f).padding(horizontal = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
                         textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    VoiceButton(mode) { choosing = !choosing }
                     IconButton({ player.seekTo(0) }) { Icon(Icons.Rounded.Replay, "Recomeçar") }
                     IconButton(player::togglePlay) { Icon(if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (state.isPlaying) "Pausar" else "Tocar", Modifier.size(32.dp)) }
                 }
+                VoiceNotice(song, mode, karaoke, say)
                 AnimatedContent(
                     current, Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center,
                     transitionSpec = { (fadeIn() + slideInVertically { it / 6 }) togetherWith fadeOut() }, label = "verso",
@@ -78,6 +98,64 @@ fun KaraokeScreen(
                     style = MaterialTheme.typography.headlineSmall.copy(fontSize = (big * 0.55f).sp, lineHeight = (big * 0.7f).sp), color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            if (choosing) VoicePanel(song, mode, karaoke, say) { choosing = false }
+        }
+    }
+}
+
+/** Mostra como a voz está e abre as opções dela. */
+@Composable
+private fun VoiceButton(mode: VoiceMode, onClick: () -> Unit) = TextButton(onClick) {
+    Icon(if (mode == VoiceMode.OFF) Icons.Rounded.MicOff else Icons.Rounded.Mic, null, Modifier.padding(end = 6.dp).size(20.dp))
+    Text(mode.label)
+}
+
+/** Fica na própria tela: uma janela de menu traria de volta as barras do Android. */
+@Composable
+private fun BoxScope.VoicePanel(song: Song, mode: VoiceMode, karaoke: Karaoke, say: (String) -> Unit, onDismiss: () -> Unit) {
+    BackHandler(onBack = onDismiss)
+    val ready by karaoke.ready.collectAsStateWithLifecycle()
+    val work by karaoke.work.collectAsStateWithLifecycle()
+    Box(Modifier.matchParentSize().clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = "Fechar opções da voz", onClick = onDismiss))
+    Surface(Modifier.align(Alignment.TopEnd).padding(top = 48.dp).width(320.dp), RoundedCornerShape(16.dp), MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 8.dp) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 6.dp)) {
+            VoiceMode.entries.forEach {
+                Row(
+                    Modifier.fillMaxWidth().selectable(it == mode, role = Role.RadioButton) { karaoke.choose(it); onDismiss() }.padding(horizontal = 20.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(it.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                    if (it == mode) Icon(Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.primary)
+                }
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            val (title, detail) = remember(song, ready, work) { karaoke.describe(song) }
+            Row(Modifier.fillMaxWidth().clickable { karaoke.act(song, say); onDismiss() }.padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.AutoAwesome, null, tint = MaterialTheme.colorScheme.primary)
+                Column(Modifier.padding(start = 16.dp)) {
+                    Text(title, style = MaterialTheme.typography.bodyLarge)
+                    Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
+}
+
+/** Andamento do preparo ou, em gravação mono, o motivo de a voz continuar. */
+@Composable
+private fun VoiceNotice(song: Song, mode: VoiceMode, karaoke: Karaoke, say: (String) -> Unit) {
+    val ready by karaoke.ready.collectAsStateWithLifecycle()
+    val mono by karaoke.voice.mono.collectAsStateWithLifecycle()
+    val work by karaoke.work.collectAsStateWithLifecycle()
+    val mine = work.firstOrNull { it.songId == song.id }
+    val style = MaterialTheme.typography.bodyMedium
+    when {
+        mine != null -> Text(
+            mine.progress?.let { "Preparando o karaokê: ${(it * 100).toInt()}%. Pode ir cantando." } ?: "Esta música está na fila de preparo.",
+            Modifier.fillMaxWidth(), textAlign = TextAlign.Center, style = style, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        mono && mode != VoiceMode.NORMAL && remember(song, ready) { !karaoke.isReady(song) } -> TextButton({ karaoke.act(song, say) }, Modifier.fillMaxWidth()) {
+            Text("Nesta gravação a voz não sai na hora. Toque para preparar com inteligência artificial.", textAlign = TextAlign.Center, style = style)
         }
     }
 }

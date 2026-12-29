@@ -2,6 +2,7 @@ package com.adrielmusic.app.data
 
 import android.content.Context
 import androidx.core.content.edit
+import com.adrielmusic.app.playback.VoiceMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONObject
@@ -38,6 +39,8 @@ data class Settings(
     val lastBackupAt: Long = 0,
     /** Tela própria na televisão, em vez da cópia do celular. */
     val tvLayout: Boolean = true,
+    /** A voz do cantor na tela do karaokê. */
+    val karaokeVoice: VoiceMode = VoiceMode.OFF,
 )
 
 data class SavedQueue(
@@ -76,6 +79,7 @@ class SettingsStore(context: Context) {
             putInt("monthGoal", s.monthGoal)
             putLong("lastBackupAt", s.lastBackupAt)
             putBoolean("tvLayout", s.tvLayout)
+            putString("karaokeVoice", s.karaokeVoice.name)
         }
         if (!s.rememberQueue) queuePrefs.edit { clear() }
     }
@@ -121,6 +125,7 @@ class SettingsStore(context: Context) {
             monthGoal = prefs.getInt("monthGoal", d.monthGoal).coerceIn(0, 44_640),
             lastBackupAt = prefs.getLong("lastBackupAt", 0),
             tvLayout = prefs.getBoolean("tvLayout", d.tvLayout),
+            karaokeVoice = enumOr("karaokeVoice", d.karaokeVoice),
         )
     }
 

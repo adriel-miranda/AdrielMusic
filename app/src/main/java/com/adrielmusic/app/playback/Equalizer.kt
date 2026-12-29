@@ -121,7 +121,7 @@ class EqualizerProcessor(private val state: EqState) : BaseAudioProcessor() {
 }
 
 @OptIn(UnstableApi::class)
-fun equalizedRenderers(context: Context, state: EqState) = object : DefaultRenderersFactory(context) {
+fun equalizedRenderers(context: Context, state: EqState, voice: VoiceState, main: Boolean) = object : DefaultRenderersFactory(context) {
     override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
-        DefaultAudioSink.Builder(context).setAudioProcessors(arrayOf(EqualizerProcessor(state))).build()
+        DefaultAudioSink.Builder(context).setAudioProcessors(arrayOf(VoiceProcessor(voice, reports = main), EqualizerProcessor(state))).build()
 }

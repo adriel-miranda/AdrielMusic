@@ -29,7 +29,7 @@ import kotlin.math.sin
  */
 @OptIn(UnstableApi::class)
 class Mixer(
-    private val context: Context, private val player: ExoPlayer, private val eq: EqState, private val sleep: SleepTimer, private val scope: CoroutineScope,
+    private val context: Context, private val player: ExoPlayer, private val eq: EqState, private val voice: VoiceState, private val sleep: SleepTimer, private val scope: CoroutineScope,
 ) : Player.Listener {
     var crossfadeMs = 0L
         set(value) { field = value; if (value == 0L) dropTail() }
@@ -174,7 +174,7 @@ class Mixer(
     private fun prepareTail(positionMs: Long): ExoPlayer {
         // Em MP3 de taxa variável, o índice deixa a posição exata.
         val extractors = DefaultExtractorsFactory().setMp3ExtractorFlags(Mp3Extractor.FLAG_ENABLE_INDEX_SEEKING)
-        return ExoPlayer.Builder(context, equalizedRenderers(context, eq)).setMediaSourceFactory(DefaultMediaSourceFactory(context, extractors))
+        return ExoPlayer.Builder(context, equalizedRenderers(context, eq, voice, main = false)).setMediaSourceFactory(DefaultMediaSourceFactory(context, extractors))
             // O foco de áudio já é do tocador principal.
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), false)
             .build().apply {

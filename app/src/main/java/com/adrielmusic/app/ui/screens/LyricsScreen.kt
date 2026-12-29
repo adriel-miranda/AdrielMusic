@@ -73,6 +73,7 @@ import com.adrielmusic.app.data.LyricLine
 import com.adrielmusic.app.data.Lyrics
 import com.adrielmusic.app.data.Song
 import com.adrielmusic.app.data.lineAt
+import com.adrielmusic.app.playback.Karaoke
 import com.adrielmusic.app.playback.PlayerConnection
 import com.adrielmusic.app.playback.PlayerState
 import kotlinx.coroutines.delay
@@ -125,7 +126,7 @@ private val LyricLine.shown get() = text.ifEmpty { NOTE }
 fun LyricsScreen(
     song: Song, result: Result<Lyrics?>?, lines: List<LyricLine>, current: Int, shift: Long, state: PlayerState, player: PlayerConnection,
     translate: Boolean, translation: LyricsTranslation?, onTranslate: (Boolean) -> Unit, onDownloadTranslator: () -> Unit,
-    onOffset: (Long) -> Unit, onRetry: () -> Unit, onShare: (LyricsShare) -> Unit, onClose: () -> Unit,
+    karaokeSound: Karaoke, say: (String) -> Unit, onOffset: (Long) -> Unit, onRetry: () -> Unit, onShare: (LyricsShare) -> Unit, onClose: () -> Unit,
 ) {
     var picking by rememberSaveable(song.id) { mutableStateOf(false) }
     var karaoke by rememberSaveable { mutableStateOf(false) }
@@ -188,7 +189,7 @@ fun LyricsScreen(
             }
         }
     }
-    if (karaoke && lines.isNotEmpty()) KaraokeScreen(song, lines, current, (translation as? LyricsTranslation.Ready)?.verses.orEmpty(), shift, state, player) { karaoke = false }
+    if (karaoke && lines.isNotEmpty()) KaraokeScreen(song, lines, current, (translation as? LyricsTranslation.Ready)?.verses.orEmpty(), shift, state, player, karaokeSound, say) { karaoke = false }
 }
 
 /** Escolha dos versos que vão para o cartão, a partir do que está sendo cantado. */

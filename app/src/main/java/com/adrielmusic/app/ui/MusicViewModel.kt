@@ -218,12 +218,14 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         player.forget(copies.map { it.id }.toSet())
         app.scope.launch {
             repository.dao.mergeInto(keep, copies)
+            forgetKaraoke(copies)
             repository.removeSongs(copies)
             say(if (copies.size == 1) "Uma cópia saiu da biblioteca." else "${copies.size} cópias saíram da biblioteca.")
         }
     }
 
     val sleepTimer get() = app.sleepTimer
+    val karaoke get() = app.karaoke
 
     fun setLyricsOffset(song: Song, offsetMs: Long) {
         viewModelScope.launch { repository.dao.setLyricsOffset(song.fileKey, offsetMs) }
@@ -424,9 +426,15 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun removeSongs(songs: List<Song>) {
         player.forget(songs.map { it.id }.toSet())
         app.scope.launch {
+            forgetKaraoke(songs)
             repository.removeSongs(songs)
             say(if (songs.size == 1) "“${songs[0].title}” saiu da biblioteca." else "${songs.size} músicas saíram da biblioteca.")
         }
+    }
+
+    private fun forgetKaraoke(songs: List<Song>) {
+        songs.forEach { karaoke.cancel(it.id) }
+        karaoke.delete(songs.map { it.fileKey })
     }
 
     fun toggleFavorite(song: Song) {
