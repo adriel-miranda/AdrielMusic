@@ -343,10 +343,17 @@ fun AppRoot(
                     var page by remember(name) { mutableStateOf<ArtistPage>(ArtistPage.Loading) }
                     var tries by remember(name) { mutableIntStateOf(0) }
                     val online = rememberOnline()
-                    LaunchedEffect(name, tries, online) { if (name.isNotBlank() && page !is ArtistPage.Found) page = vm.artistPage(name) }
+                    var photo by remember(name) { mutableStateOf<PhotoState>(PhotoState.Loading) }
+                    LaunchedEffect(name, tries, online) {
+                        if (name.isBlank()) return@LaunchedEffect
+                        if (page !is ArtistPage.Found) page = vm.artistPage(name)
+                        if (photo !is PhotoState.Found) photo = vm.artistPhoto(name)
+                    }
+                    val cover = artist?.artworkPath ?: songs.firstNotNullOfOrNull { it.artworkPath }
                     DetailScreen(
                         artist?.displayName ?: name, songCount(songs.size) + if (shared.isNotEmpty() && own.isNotEmpty()) "\n${shared.size} com outros artistas" else "",
-                        artist?.artworkPath ?: songs.firstNotNullOfOrNull { it.artworkPath }, Icons.Rounded.Person, songs, actions(), nav::navigateUp, roundArt = true,
+                        cover, Icons.Rounded.Person, songs, actions(), nav::navigateUp, roundArt = true,
+                        photo = if (name.isBlank()) null else ({ ArtistPicture(artist?.displayName ?: name, photo, online, cover, it) }), photoCredit = (photo as? PhotoState.Found)?.photo?.credit.orEmpty(),
                         about = if (name.isBlank()) null else ({ ArtistAbout(name, page) { page = ArtistPage.Loading; tries++ } }),
                     )
                 }

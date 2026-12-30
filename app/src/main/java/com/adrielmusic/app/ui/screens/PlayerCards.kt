@@ -1,7 +1,6 @@
 package com.adrielmusic.app.ui.screens
 
 import com.adrielmusic.app.ui.aboutWhom
-import com.adrielmusic.app.ui.coverInstead
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -11,19 +10,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Person
-import coil.compose.AsyncImage
 import com.adrielmusic.app.data.Lyrics
 import com.adrielmusic.app.data.LyricLine
 import com.adrielmusic.app.data.Song
@@ -32,6 +26,7 @@ import com.adrielmusic.app.data.languageName
 import com.adrielmusic.app.data.mainArtist
 import com.adrielmusic.app.data.songsWithArtist
 import com.adrielmusic.app.ui.ArtistPage
+import com.adrielmusic.app.ui.ArtistPicture
 import com.adrielmusic.app.ui.Artwork
 import com.adrielmusic.app.ui.Library
 import com.adrielmusic.app.ui.LocalPlayerColors
@@ -160,11 +155,7 @@ private fun AboutArtist(song: Song, artist: String, songs: Int, links: PlayerLin
         Column {
             Box(Modifier.fillMaxWidth().aspectRatio(1.6f)) {
                 val found = (photo as? PhotoState.Found)?.photo
-                // A capa só entra no lugar da foto quando falta internet.
-                val cover = song.artworkPath.takeIf { coverInstead(photo, online) }
-                Artwork(cover, if (cover == null) artist else song.albumKeyOrTitle(), Modifier.fillMaxSize(), RoundedCornerShape(0.dp), Icons.Rounded.Person, iconSize = 64.dp)
-                // Os rostos costumam ficar na parte de cima.
-                if (found != null) AsyncImage(found.file, "Foto de $artist", Modifier.fillMaxSize(), alignment = BiasAlignment(0f, -0.75f), contentScale = ContentScale.Crop)
+                ArtistPicture(artist, photo, online, song.artworkPath, Modifier.fillMaxSize())
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.7f), 0.5f to Color.Transparent, 1f to Color.Black.copy(alpha = if (found != null) 0.45f else 0f))))
                 if (found != null) Text(found.credit, Modifier.align(Alignment.BottomEnd).padding(horizontal = 12.dp, vertical = 6.dp), color = Color.White.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
                 Text("Sobre o artista", Modifier.padding(16.dp), color = Color.White, style = MaterialTheme.typography.titleMedium)

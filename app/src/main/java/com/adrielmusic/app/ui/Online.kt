@@ -1,5 +1,9 @@
 package com.adrielmusic.app.ui
 
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.ui.BiasAlignment
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
 import android.net.ConnectivityManager
 import android.net.Network
 import androidx.compose.animation.animateContentSize
@@ -73,6 +77,15 @@ sealed interface PhotoState {
 
 /** A capa só entra no lugar da foto do artista quando falta internet. */
 internal fun coverInstead(photo: PhotoState, online: Boolean) = photo == PhotoState.Offline || photo !is PhotoState.Found && !online
+
+/** A foto do artista ou o que fica no lugar dela: a capa sem internet e, se ninguém tem a foto, uma silhueta. */
+@Composable
+internal fun ArtistPicture(artist: String, photo: PhotoState, online: Boolean, cover: String?, modifier: Modifier = Modifier) = Box(modifier) {
+    val found = (photo as? PhotoState.Found)?.photo
+    Artwork(cover.takeIf { coverInstead(photo, online) }, artist, Modifier.fillMaxSize(), RoundedCornerShape(0.dp), Icons.Rounded.Person, iconSize = 64.dp)
+    // Os rostos costumam ficar na parte de cima.
+    if (found != null) AsyncImage(found.file, "Foto de $artist", Modifier.fillMaxSize(), alignment = BiasAlignment(0f, -0.75f), contentScale = ContentScale.Crop)
+}
 
 /** De quem é o texto, quando não é do nome inteiro que está na página. */
 internal fun aboutWhom(artist: String, info: ArtistInfo): String? = when {

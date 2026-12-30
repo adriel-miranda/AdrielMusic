@@ -1,11 +1,16 @@
 package com.adrielmusic.app.ui.screens
 
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.foundation.layout.height
 import com.adrielmusic.app.data.Goals
 import com.adrielmusic.app.ui.SheetAction
 import com.adrielmusic.app.ui.Sheet
 import com.adrielmusic.app.online.spotifyLink
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
@@ -529,6 +534,8 @@ fun DetailScreen(
     waiting: Int = 0, onWaiting: () -> Unit = {},
     /** Entre o título e as músicas. */
     about: (@Composable () -> Unit)? = null,
+    /** Ocupa todo o alto da tela, com o título embaixo, à esquerda. */
+    photo: (@Composable (Modifier) -> Unit)? = null, photoCredit: String = "",
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     // Cópia local para a lista acompanhar o dedo enquanto arrasta.
@@ -540,6 +547,29 @@ fun DetailScreen(
             val b = indexOfFirst { it.id == to.key }
             if (a >= 0 && b >= 0) add(b, removeAt(a))
         }
+    }
+    if (photo != null) {
+        // Depois que a foto passa, o nome continua à vista no alto.
+        val passed by remember { derivedStateOf { list.firstVisibleItemIndex > 0 } }
+        Box(Modifier.fillMaxSize()) {
+            LazyColumn(state = list, contentPadding = PaddingValues(bottom = 24.dp)) {
+                item(key = "foto") { PhotoHeader(title, subtitle, photoCredit, photo) }
+                if (about != null) item(key = "sobre") { about() }
+                item {
+                    if (songs.isNotEmpty()) PlayButtons(songs, actions, Modifier.padding(20.dp, 20.dp, 20.dp, 10.dp))
+                    else Text(emptyText, Modifier.fillMaxWidth().padding(40.dp), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                itemsIndexed(songs, key = { _, s -> s.id }) { i, _ -> SongItem(songs, i, actions, Modifier.animateItem()) }
+            }
+            Row(
+                Modifier.fillMaxWidth().background(if (passed) MaterialTheme.colorScheme.background else Color.Transparent).statusBarsPadding().height(64.dp).padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onBack, Modifier.background(if (passed) Color.Transparent else Color.Black.copy(alpha = 0.45f), CircleShape)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Voltar", tint = if (passed) MaterialTheme.colorScheme.onBackground else Color.White) }
+                if (passed) Text(title, Modifier.padding(start = 12.dp, end = 16.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge)
+            }
+        }
+        return
     }
     Column(Modifier.fillMaxSize()) {
         ScreenBar("", onBack) {
@@ -614,6 +644,23 @@ fun DetailScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+/** A foto vai até o alto da tela, atrás da hora e da bateria, e se desfaz no fundo do app. */
+@Composable
+private fun PhotoHeader(title: String, subtitle: String, credit: String, photo: @Composable (Modifier) -> Unit) {
+    val screen = LocalConfiguration.current
+    val back = MaterialTheme.colorScheme.background
+    val front = MaterialTheme.colorScheme.onBackground
+    Box(Modifier.fillMaxWidth().height(minOf(screen.screenWidthDp.toFloat(), screen.screenHeightDp * 0.55f).dp)) {
+        photo(Modifier.fillMaxSize())
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.5f), 0.25f to Color.Transparent, 0.5f to Color.Transparent, 0.82f to back.copy(alpha = 0.8f), 1f to back)))
+        Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 20.dp)) {
+            Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.headlineLarge, color = front)
+            Text(subtitle, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodyMedium, color = front.copy(alpha = 0.8f))
+            if (credit.isNotEmpty()) Text(credit, Modifier.padding(top = 2.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, color = front.copy(alpha = 0.65f))
         }
     }
 }
