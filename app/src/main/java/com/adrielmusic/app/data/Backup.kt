@@ -185,7 +185,7 @@ class Backup(private val context: Context) {
             put("artwork", it.artworkPath?.let(::File)?.entryName).put("listenedMs", it.listenedMs)
         })
         .put("lyrics", array(lyrics) {
-            put("fileKey", it.fileKey).put("text", it.text).put("synced", it.synced).put("offsetMs", it.offsetMs).put("translation", it.translation)
+            put("fileKey", it.fileKey).put("text", it.text).put("synced", it.synced).put("offsetMs", it.offsetMs).put("translation", it.translation).put("own", it.rule == Lyrics.OWN)
         })
         .put("loudness", array(loudness) { put("fileKey", it.fileKey).put("lufs", it.lufs.toDouble()) })
 
@@ -212,7 +212,7 @@ class Backup(private val context: Context) {
         },
         strings("ignored"),
         list("listens").map { Listen(it.getLong("startedAt"), it.getString("fileKey"), it.getString("title"), it.optString("artist"), it.localImage("artwork"), it.optLong("listenedMs")) },
-        list("lyrics").map { Lyrics(it.getString("fileKey"), it.getString("text"), it.text("synced"), it.optLong("offsetMs"), it.text("translation")) },
+        list("lyrics").map { Lyrics(it.getString("fileKey"), it.getString("text"), it.text("synced"), it.optLong("offsetMs"), it.text("translation"), if (it.optBoolean("own")) Lyrics.OWN else 0) },
         list("loudness").map { SongLoudness(it.getString("fileKey"), it.getDouble("lufs").toFloat()) },
     )
 

@@ -203,7 +203,13 @@ O que a pessoa escolhe no menu da música, em **Gênero**, nunca é trocado pelo
 
 O LRCLIB é aberto e tem versões com o tempo errado. `chooseTimed` compara as versões da mesma música, descarta as que contradizem a maioria e fica com a de duração mais próxima. Quando não há versão com tempo com o mesmo título, `pickRetitled` procura a mesma música com o título escrito de outro jeito e só aceita se a maior parte dos versos for igual. Ao mudar a regra, aumente `Lyrics.RULE`: as letras guardadas são conferidas de novo.
 
-### Letra sem tempo
+### Letra que o acervo não tem
+
+Quando o LRCLIB não tem a letra, vale para qualquer música: **Procurar na internet** abre no navegador uma pesquisa com o título e o artista, e **Colar letra** traz o texto copiado, que pode ser conferido antes de salvar (`OwnLyrics.kt`, `OwnLyricsScreen.kt`). Depois, o celular ouve a música e encontra o tempo de cada verso, como explicado abaixo. **Corrigir ou trocar a letra**, no fim de qualquer letra, muda palavras erradas; com o mesmo número de versos, os tempos continuam. A letra da pessoa fica na cópia de segurança e nenhuma busca entra no lugar dela.
+
+A letra não é escrita por inteligência artificial: em 6 músicas livres medidas, os modelos que cabem em um celular erraram de 21% a 84% das palavras.
+
+## Letra sem tempo
 
 Muitas letras do acervo não dizem quando cada verso é cantado. Nelas, a tela da letra oferece baixar uma vez um modelo de fala (cerca de 103 MB, `online/SpeechPack.kt`), e depois tudo acontece no aparelho, sem internet (`playback/VerseTiming.kt`):
 

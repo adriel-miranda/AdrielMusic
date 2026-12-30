@@ -69,6 +69,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.adrielmusic.app.data.LyricLine
+import com.adrielmusic.app.data.OwnLyrics
 import com.adrielmusic.app.data.Lyrics
 import com.adrielmusic.app.data.Song
 import com.adrielmusic.app.data.lineAt
@@ -128,10 +129,12 @@ fun LyricsScreen(
     song: Song, result: Result<Lyrics?>?, lines: List<LyricLine>, current: Int, shift: Long, state: PlayerState, player: PlayerConnection,
     translate: Boolean, translation: LyricsTranslation?, onTranslate: (Boolean) -> Unit, onDownloadTranslator: () -> Unit,
     timing: TimingState?, onTiming: () -> Unit, onCancelTiming: () -> Unit,
-    karaokeSound: Karaoke, say: (String) -> Unit, onOffset: (Long) -> Unit, onRetry: () -> Unit, onShare: (LyricsShare) -> Unit, onClose: () -> Unit,
+    karaokeSound: Karaoke, say: (String) -> Unit, onOffset: (Long) -> Unit, onWrite: (String) -> Unit, onDelete: () -> Unit, onRetry: () -> Unit, onShare: (LyricsShare) -> Unit, onClose: () -> Unit,
 ) {
     var picking by rememberSaveable(song.id) { mutableStateOf(false) }
     var karaoke by rememberSaveable { mutableStateOf(false) }
+    /** O texto com que a edição começa. */
+    var writing by rememberSaveable(song.id) { mutableStateOf<String?>(null) }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(Modifier.safeDrawingPadding()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -149,6 +152,11 @@ fun LyricsScreen(
             }
             val lyrics = result?.getOrNull()
             val verses = (translation as? LyricsTranslation.Ready)?.verses.orEmpty()
+            writing?.let { start ->
+                LyricsEditor(start, lyrics?.rule == Lyrics.OWN, Modifier.weight(1f), { writing = null }, { writing = null; onDelete() }) { writing = null; onWrite(it) }
+                return@Column
+            }
+            val edit = { writing = lyrics?.let(OwnLyrics::editable) }
             if (lyrics != null && picking) {
                 BackHandler { picking = false }
                 // Sem os tempos, a letra simples também serve; as linhas em branco separam estrofes.
@@ -167,24 +175,26 @@ fun LyricsScreen(
             when {
                 lyrics != null && lines.isNotEmpty() -> {
                     KeepScreenOn(state.isPlaying)
-                    SyncedLyrics(song.id, lines, current, verses, lyrics.synced.orEmpty().startsWith(Lyrics.HEARD), Modifier.weight(1f)) { player.seekTo((it.timeMs + shift).coerceAtLeast(0)) }
+                    SyncedLyrics(song.id, lines, current, verses, lyrics, edit, Modifier.weight(1f)) { player.seekTo((it.timeMs + shift).coerceAtLeast(0)) }
                     val first = lines.firstOrNull { it.text.isNotEmpty() }
                     SyncAdjust(lyrics.offsetMs, onOffset) { if (first != null) onOffset(player.positionMs + song.trimStartMs - first.timeMs) }
                 }
                 lyrics != null -> {
                     TimingStatus(timing, onTiming, onCancelTiming)
-                    PlainLyrics(song.id, lyrics.text, verses, Modifier.weight(1f))
+                    PlainLyrics(song.id, lyrics, verses, edit, Modifier.weight(1f))
                 }
                 else -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     if (result == null) {
                         CircularProgressIndicator()
+                    } else if (result.isSuccess) {
+                        MissingLyrics(song, { writing = it }, say)
                     } else {
                         Column(Modifier.padding(40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
-                                if (result.isFailure) "Não foi possível buscar a letra. Confira a internet." else "Não encontrei a letra desta música.",
+                                "Não foi possível buscar a letra. Confira a internet.",
                                 textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            if (result.isFailure) TextButton(onRetry) { Text("Tentar de novo") }
+                            TextButton(onRetry) { Text("Tentar de novo") }
                         }
                     }
                 }
@@ -238,7 +248,7 @@ internal fun KeepScreenOn(on: Boolean) {
 }
 
 @Composable
-private fun SyncedLyrics(songId: Long, lines: List<LyricLine>, current: Int, verses: Map<String, String>, heard: Boolean, modifier: Modifier, onSeek: (LyricLine) -> Unit) = BoxWithConstraints(modifier) {
+private fun SyncedLyrics(songId: Long, lines: List<LyricLine>, current: Int, verses: Map<String, String>, lyrics: Lyrics, onEdit: () -> Unit, modifier: Modifier, onSeek: (LyricLine) -> Unit) = BoxWithConstraints(modifier) {
     val list = rememberLazyListState()
     val dragged by list.interactionSource.collectIsDraggedAsState()
     // Quem rola a letra com o dedo tem alguns segundos para ler antes de ela voltar ao verso atual.
@@ -270,7 +280,7 @@ private fun SyncedLyrics(songId: Long, lines: List<LyricLine>, current: Int, ver
                 verses[line.text]?.let { Text(it, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodyLarge, color = color) }
             }
         }
-        item { Credit(Modifier.padding(horizontal = 24.dp), heard) }
+        item { Credit(lyrics, onEdit, Modifier.padding(horizontal = 24.dp)) }
     }
 }
 
@@ -291,7 +301,8 @@ private fun SyncAdjust(offsetMs: Long, onOffset: (Long) -> Unit, onVoiceNow: () 
 private const val LIMIT = 600_000L
 
 @Composable
-private fun PlainLyrics(songId: Long, text: String, verses: Map<String, String>, modifier: Modifier) = SelectionContainer(modifier) {
+private fun PlainLyrics(songId: Long, lyrics: Lyrics, verses: Map<String, String>, onEdit: () -> Unit, modifier: Modifier) = SelectionContainer(modifier) {
+    val text = lyrics.text
     val scroll = remember(songId) { androidx.compose.foundation.ScrollState(0) }
     Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 24.dp, vertical = 12.dp)) {
         val style = MaterialTheme.typography.titleLarge.copy(lineHeight = MaterialTheme.typography.headlineMedium.lineHeight)
@@ -302,15 +313,19 @@ private fun PlainLyrics(songId: Long, text: String, verses: Map<String, String>,
                 Text(it, Modifier.padding(bottom = 10.dp), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary)
             }
         }
-        Credit()
+        Credit(lyrics, onEdit)
     }
 }
 
 @Composable
-private fun Credit(modifier: Modifier = Modifier, heard: Boolean = false) = Text(
-    if (heard) "Letra do LRCLIB. O tempo dos versos foi encontrado pelo celular, ouvindo a música, e pode ter pequenos erros." else "Letra do LRCLIB", modifier.padding(top = 28.dp, bottom = 20.dp),
-    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-)
+private fun Credit(lyrics: Lyrics, onEdit: () -> Unit, modifier: Modifier = Modifier) = Column(modifier.padding(top = 28.dp, bottom = 20.dp)) {
+    val from = if (lyrics.rule == Lyrics.OWN) "Letra colocada por você" else "Letra do LRCLIB"
+    Text(
+        if (lyrics.synced.orEmpty().startsWith(Lyrics.HEARD)) "$from. O tempo dos versos foi encontrado pelo celular, ouvindo a música, e pode ter pequenos erros." else from,
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    TextButton(onEdit, contentPadding = PaddingValues(0.dp)) { Text("Corrigir ou trocar a letra") }
+}
 
 /** O que falta para uma letra sem tempos acompanhar o canto. */
 @Composable

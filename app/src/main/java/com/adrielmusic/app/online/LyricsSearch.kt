@@ -24,11 +24,12 @@ object LyricsSearch {
             val other = try { ask(part, artist) } catch (e: Exception) { if (exact == null) throw e else break }
             pickRetitled(other, part, title, artist, durationMs, exact?.text)?.let { return@withContext it }
         }
-        exact
+        // O nome do artista pode estar escrito com uma letra diferente no arquivo ou no acervo.
+        exact ?: pickLyrics(ask(TitleKey(title).display, null), title, artist, durationMs, nearArtist = true)
     }
 
-    private fun ask(title: String, artist: String): String {
-        val c = URL("https://lrclib.net/api/search?track_name=${Uri.encode(title)}&artist_name=${Uri.encode(artist)}").openConnection() as HttpURLConnection
+    private fun ask(title: String, artist: String?): String {
+        val c = URL("https://lrclib.net/api/search?track_name=${Uri.encode(title)}${artist?.let { "&artist_name=" + Uri.encode(it) }.orEmpty()}").openConnection() as HttpURLConnection
         try {
             c.connectTimeout = 15_000
             c.readTimeout = 20_000
@@ -78,7 +79,8 @@ internal fun pickRetitled(json: String, part: String, title: String, artist: Str
 }
 
 /** A letra da mesma música, com duração parecida; nada é melhor do que a letra errada. */
-internal fun pickLyrics(json: String, title: String, artist: String, durationMs: Long): FoundLyrics? {
+internal fun pickLyrics(json: String, title: String, artist: String, durationMs: Long, nearArtist: Boolean = false): FoundLyrics? {
+    if (nearArtist && durationMs <= 0) return null
     val rows = JSONArray(json)
     val wanted = TitleKey(title)
     val wantedArtist = comparable(artist)
@@ -87,14 +89,29 @@ internal fun pickLyrics(json: String, title: String, artist: String, durationMs:
         val key = TitleKey(row.string("trackName"))
         val by = comparable(row.string("artistName"))
         val gap = if (durationMs > 0) abs(row.optDouble("duration", 0.0) * 1000 - durationMs) else 0.0
-        val fits = key.name == wanted.name && key.version == wanted.version && by.isNotEmpty() && (" $by " in " $wantedArtist " || " $wantedArtist " in " $by ")
-        if (fits && gap <= 8_000) row to gap else null
+        val fits = key.name == wanted.name && key.version == wanted.version && (if (nearArtist) almostSame(by, wantedArtist) else by.isNotEmpty() && (" $by " in " $wantedArtist " || " $wantedArtist " in " $by "))
+        if (fits && gap <= if (nearArtist) 3_000 else 8_000) row to gap else null
     }.sortedBy { it.second }
     val timedRows = same.mapNotNull { (row, gap) -> parseLrc(row.string("syncedLyrics")).takeIf { it.size > 1 }?.let { TimedRow(row, gap, it) } }
     val synced = chooseTimed(timedRows)?.row
     val plain = (synced?.takeIf { it.string("plainLyrics").isNotEmpty() } ?: same.firstOrNull { it.first.string("plainLyrics").isNotEmpty() }?.first)?.string("plainLyrics")
     val timed = synced?.string("syncedLyrics")?.let { withoutCredits(it, title, artist) }
     return if (plain == null && timed == null) null else FoundLyrics(plain ?: parseLrc(timed!!).joinToString("\n") { it.text }, timed)
+}
+
+/** Uma letra trocada, a mais ou a menos; duas, nos nomes compridos. */
+internal fun almostSame(a: String, b: String): Boolean {
+    if (minOf(a.length, b.length) < 4) return false
+    val allowed = if (minOf(a.length, b.length) >= 10) 2 else 1
+    if (abs(a.length - b.length) > allowed) return false
+    var row = IntArray(b.length + 1) { it }
+    for (i in 1..a.length) {
+        val next = IntArray(b.length + 1)
+        next[0] = i
+        for (j in 1..b.length) next[j] = minOf(row[j] + 1, next[j - 1] + 1, row[j - 1] + if (a[i - 1] == b[j - 1]) 0 else 1)
+        row = next
+    }
+    return row[b.length] <= allowed
 }
 
 private class TimedRow(val row: JSONObject, val gap: Double, val lines: List<LyricLine>) {

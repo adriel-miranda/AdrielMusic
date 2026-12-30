@@ -123,6 +123,9 @@ class VerseTiming(
 
     fun cancel(fileKey: String) { drop(fileKey); show(fileKey, TimingState.Cancelled) }
 
+    /** A letra mudou: o que se ouviu para a outra não serve. */
+    fun forget(fileKey: String) = drop(fileKey)
+
     private fun drop(fileKey: String) { _states.update { it - fileKey }; jobs.remove(fileKey)?.cancel() }
 
     fun deletePacks() {

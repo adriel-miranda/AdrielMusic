@@ -362,6 +362,8 @@ data class Lyrics(
 ) {
     companion object {
         const val RULE = 2
+        /** Colada ou corrigida pela pessoa: nunca é trocada por uma busca. */
+        const val OWN = 1_000
         /** Primeira linha dos tempos que o próprio celular encontrou ouvindo a música. */
         const val HEARD = "[re:ouvido]"
         /** O celular ouviu e não conseguiu encontrar os versos: a letra fica sem tempo. */

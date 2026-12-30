@@ -121,6 +121,8 @@ import com.adrielmusic.app.ui.readableOn
 import com.adrielmusic.app.ui.albumKeyOrTitle
 import com.adrielmusic.app.ui.formatTime
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.material.icons.rounded.Cast
@@ -204,6 +206,7 @@ fun PlayerScreen(
     // Com outro título ou artista, a letra é outra.
     var lyrics by remember(song.id, song.title, song.artist) { mutableStateOf<Result<Lyrics?>?>(null) }
     var lyricsAttempt by remember { mutableIntStateOf(0) }
+    val scope = rememberCoroutineScope()
     val wantLyrics = liveLyrics || showLyrics
     LaunchedEffect(song.id, song.title, song.artist, wantLyrics, lyricsAttempt) {
         if (wantLyrics && lyrics?.isSuccess != true) { lyrics = null; lyrics = findLyrics(song) }
@@ -300,6 +303,16 @@ fun PlayerScreen(
             song, lyrics, lines, currentLine, shift, state, player, translate, if (translate) translation else null, onTranslate, { download++ },
             timing, { waiting?.let { links.timing?.start(song, it, allowDownload = true) } }, { links.timing?.cancel(song.fileKey) }, karaoke, say,
             onOffset = { ms -> lyrics = lyrics?.map { it?.copy(offsetMs = ms) }; onLyricsOffset(song, ms) },
+            onWrite = { text ->
+                scope.launch {
+                    val new = links.writeLyrics(song, text)
+                    if (new == null) return@launch say("Não encontrei versos nesse texto.")
+                    links.timing?.forget(song.fileKey)
+                    if (new.translation == null) translation = null
+                    lyrics = Result.success(new)
+                }
+            },
+            onDelete = { scope.launch { links.timing?.forget(song.fileKey); links.deleteLyrics(song); translation = null; lyrics = null; lyricsAttempt++ } },
             onRetry = { lyricsAttempt++ }, onShare = onShareLyrics, onClose = { showLyrics = false },
         )
     }

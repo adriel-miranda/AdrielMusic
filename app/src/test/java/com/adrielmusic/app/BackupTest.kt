@@ -62,6 +62,7 @@ class BackupTest {
 
     @Test fun `copia restaura tudo em um celular novo`() = runBlocking {
         val (old, inside) = filled()
+        old.dao().saveLyrics(com.adrielmusic.app.data.Lyrics("own|1", "colada", "", rule = com.adrielmusic.app.data.Lyrics.OWN))
         val bytes = written(old, inside)
         File(context.filesDir, "artwork").deleteRecursively(); inside.delete()
         val new = database()
@@ -79,6 +80,7 @@ class BackupTest {
         assertEquals(listOf(songs["download|b"]!!.id, songs["a|1"]!!.id), new.dao().playlistSongIds(p.id))
         assertEquals(listOf(songs["download|b"]!!.id, null), new.dao().listEntries(p.id).map { it.songId })
         assertEquals("hi", new.dao().lyrics("a|1")!!.translation)
+        assertEquals(com.adrielmusic.app.data.Lyrics.OWN, new.dao().lyrics("own|1")!!.rule)
         assertEquals(1, new.dao().allListens().size)
         assertEquals(listOf("x|9"), new.dao().ignoredKeys())
         assertEquals(600, read.settings.getInt("monthGoal"))

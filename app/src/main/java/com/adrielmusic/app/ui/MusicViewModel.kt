@@ -204,6 +204,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     suspend fun lyrics(song: Song): Result<Lyrics?> = app.lyrics.of(song)
 
+    suspend fun writeLyrics(song: Song, text: String): Lyrics? = app.lyrics.write(song, text)
+    suspend fun deleteLyrics(song: Song) = app.lyrics.delete(song)
+
     fun savedLyrics(song: Song): Flow<Lyrics?> = repository.dao.observeLyrics(song.fileKey)
 
     /** Nome da televisão em uso. */

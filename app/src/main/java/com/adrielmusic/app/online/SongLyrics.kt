@@ -2,6 +2,7 @@ package com.adrielmusic.app.online
 
 import com.adrielmusic.app.data.Lyrics
 import com.adrielmusic.app.data.MusicDao
+import com.adrielmusic.app.data.OwnLyrics
 import com.adrielmusic.app.data.Song
 import com.adrielmusic.app.data.parseLrc
 import kotlinx.coroutines.CancellationException
@@ -36,6 +37,16 @@ class SongLyrics(private val dao: MusicDao, private val translator: LyricsTransl
             if (saved != null) Result.success(saved) else Result.failure(e)
         }
     }
+
+    /** Guarda a letra que a pessoa colou ou corrigiu; nulo quando não há versos nela. */
+    suspend fun write(song: Song, text: String): Lyrics? {
+        val new = OwnLyrics.from(song.fileKey, text, dao.lyrics(song.fileKey)) ?: return null
+        dao.saveLyrics(new)
+        return new
+    }
+
+    /** Apaga a letra guardada; a próxima consulta volta a procurar no acervo. */
+    suspend fun delete(song: Song) { dao.deleteLyrics(song.fileKey); searchAgain(song.fileKey) }
 
     /** As informações mudaram: vale procurar de novo. */
     fun searchAgain(fileKey: String) { without -= fileKey }

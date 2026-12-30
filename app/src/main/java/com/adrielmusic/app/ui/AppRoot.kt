@@ -426,7 +426,7 @@ fun AppRoot(
                     settings.translateLyrics, { on -> vm.updateSettings { it.copy(translateLyrics = on) } }, vm::translateLyrics, ::share, { sharing = it }, vm.karaoke, vm::say,
                     PlayerLinks(
                         library, vm::artistPage, vm::artistPhoto, { name -> setShowPlayer(false); openArtist(name) }, { key -> setShowPlayer(false); openAlbum(key) },
-                        { name -> setShowPlayer(false); openGenre(name) }, { tag -> setShowPlayer(false); openLanguage(tag) }, { showTv = true }, vm.verseTiming,
+                        { name -> setShowPlayer(false); openGenre(name) }, { tag -> setShowPlayer(false); openLanguage(tag) }, { showTv = true }, vm.verseTiming, vm::writeLyrics, vm::deleteLyrics,
                     ),
                 )
             } }

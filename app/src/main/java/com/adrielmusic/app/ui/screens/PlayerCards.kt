@@ -41,6 +41,8 @@ class PlayerLinks(
     val library: Library, val artistPage: suspend (String) -> ArtistPage, val artistPhoto: suspend (String) -> PhotoState, val onArtist: (String) -> Unit, val onAlbum: (String) -> Unit,
     val onGenre: (String) -> Unit, val onLanguage: (String) -> Unit, val onTv: () -> Unit,
     val timing: VerseTiming? = null,
+    /** Guarda a letra que a pessoa colou ou corrigiu. */
+    val writeLyrics: suspend (Song, String) -> Lyrics? = { _, _ -> null }, val deleteLyrics: suspend (Song) -> Unit = {},
 )
 
 private val shape = RoundedCornerShape(16.dp)
@@ -80,7 +82,7 @@ internal fun LyricsCard(result: Result<Lyrics?>?, searching: Boolean, lines: Lis
                     when {
                         result == null -> if (searching) "Procurando a letra…" else "Toque para procurar a letra desta música."
                         result.isFailure -> "Não foi possível buscar a letra. Confira a internet."
-                        else -> "Não encontrei a letra desta música."
+                        else -> "Não encontrei a letra desta música. Toque para colocar."
                     },
                     style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.8f),
                 )
