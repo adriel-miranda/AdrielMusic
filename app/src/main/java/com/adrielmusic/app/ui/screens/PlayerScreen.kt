@@ -54,7 +54,6 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -256,7 +255,7 @@ fun PlayerScreen(
                         if (strip) LyricsStrip(lines, currentLine, verses) { showLyrics = true }
                         SongTitle(song, onArtist, onFavorite, onAddToPlaylist, say)
                         Controls(song, state, player)
-                        Extras(song, links.onTv, { showLyrics = true }, onShare) { showQueue = true }
+                        Extras(song, links.onTv, onShare) { showQueue = true }
                         Cards(scrolled)
                     }
                 }
@@ -274,7 +273,7 @@ fun PlayerScreen(
                         Column(Modifier.widthIn(max = 520.dp).padding(horizontal = 24.dp).onPlaced { titleEnd = (it.positionInParent().y + it.size.height / 6f).toInt() }) {
                             SongTitle(song, onArtist, onFavorite, onAddToPlaylist, say)
                             Controls(song, state, player)
-                            Extras(song, links.onTv, { showLyrics = true }, onShare) { showQueue = true }
+                            Extras(song, links.onTv, onShare) { showQueue = true }
                         }
                     }
                     Cards(scrolled)
@@ -404,11 +403,10 @@ private fun SongTitle(song: Song, onArtist: (Song) -> Unit, onFavorite: (Song) -
 
 /** A última linha: televisão, volume, letra, compartilhar e fila. */
 @Composable
-private fun Extras(song: Song, onTv: () -> Unit, onLyrics: () -> Unit, onShare: (Song) -> Unit, onQueue: () -> Unit) = Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+private fun Extras(song: Song, onTv: () -> Unit, onShare: (Song) -> Unit, onQueue: () -> Unit) = Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
     @Composable fun Small(icon: ImageVector, label: String, onClick: () -> Unit) = IconButton(onClick, Modifier.size(44.dp)) { Icon(icon, label, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurface) }
     Small(Icons.Rounded.Cast, "Ver na televisão", onTv)
-    VolumeBar(Modifier.weight(1f).padding(horizontal = 6.dp))
-    Small(Icons.Rounded.Lyrics, "Letra da música", onLyrics)
+    VolumeBar(Modifier.weight(1f).padding(start = 2.dp))
     Small(Icons.Rounded.Share, "Compartilhar música") { onShare(song) }
     Small(Icons.AutoMirrored.Rounded.QueueMusic, "Fila de reprodução", onQueue)
 }
@@ -461,7 +459,7 @@ private fun ModeButton(icon: ImageVector, on: Boolean, description: String, onCl
 @Composable
 internal fun ThinSlider(
     value: Float, range: ClosedFloatingPointRange<Float>, label: String, valueText: String,
-    onChange: (Float) -> Unit, onFinished: () -> Unit, modifier: Modifier = Modifier, thumb: Dp = 16.dp,
+    onChange: (Float) -> Unit, onFinished: () -> Unit, modifier: Modifier = Modifier, thumb: Dp = 16.dp, line: Dp = 5.dp,
 ) {
     val colors = SliderDefaults.colors(inactiveTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f))
     Slider(
@@ -471,7 +469,7 @@ internal fun ThinSlider(
         thumb = { Box(Modifier.size(thumb).clip(CircleShape).background(MaterialTheme.colorScheme.primary)) },
         track = {
             SliderDefaults.Track(
-                it, Modifier.height(5.dp), colors = colors, thumbTrackGapSize = 0.dp, drawStopIndicator = null, trackInsideCornerSize = 0.dp,
+                it, Modifier.height(line), colors = colors, thumbTrackGapSize = 0.dp, drawStopIndicator = null, trackInsideCornerSize = 0.dp,
             )
         },
     )
@@ -493,7 +491,7 @@ private fun VolumeBar(modifier: Modifier) {
         onDispose { context.unregisterReceiver(receiver) }
     }
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.AutoMirrored.Rounded.VolumeUp, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Icon(Icons.AutoMirrored.Rounded.VolumeUp, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         ThinSlider(
             if (drag >= 0) drag else step.toFloat(), 0f..max.toFloat(), "Volume", "${step * 100 / max}%",
             onChange = {
@@ -505,7 +503,7 @@ private fun VolumeBar(modifier: Modifier) {
                     step = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
                 }
             },
-            onFinished = { drag = -1f }, modifier = Modifier.weight(1f).padding(start = 8.dp), thumb = 12.dp,
+            onFinished = { drag = -1f }, modifier = Modifier.weight(1f).padding(start = 4.dp), thumb = 18.dp, line = 7.dp,
         )
     }
 }

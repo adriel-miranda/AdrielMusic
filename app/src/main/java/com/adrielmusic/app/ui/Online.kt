@@ -21,6 +21,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.adrielmusic.app.data.Song
+import com.adrielmusic.app.data.comparable
 import com.adrielmusic.app.online.ArtistInfo
 import com.adrielmusic.app.online.videoAddress
 
@@ -61,9 +62,16 @@ sealed interface ArtistPage {
     data class Found(val info: ArtistInfo) : ArtistPage
 }
 
+/** De quem é o texto, quando não é do nome inteiro que está na página. */
+internal fun aboutWhom(artist: String, info: ArtistInfo): String? = when {
+    info.work.isNotEmpty() -> "${info.name} aparece no artigo de “${info.work}”"
+    comparable(info.name) != comparable(artist) -> "Sobre ${info.name}"
+    else -> null
+}
+
 /** A mini biografia na página do artista. */
 @Composable
-fun ArtistAbout(page: ArtistPage, onRetry: () -> Unit) {
+fun ArtistAbout(artist: String, page: ArtistPage, onRetry: () -> Unit) {
     var open by rememberSaveable { mutableStateOf(false) }
     val links = LocalUriHandler.current
     val soft = MaterialTheme.colorScheme.onSurfaceVariant
@@ -79,6 +87,8 @@ fun ArtistAbout(page: ArtistPage, onRetry: () -> Unit) {
                 }
                 is ArtistPage.Found -> {
                     val info = page.info
+                    val whose = aboutWhom(artist, info)
+                    if (whose != null) Text(whose, Modifier.padding(bottom = 4.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                     Text(info.summary.ifEmpty { "Biografia" }, style = MaterialTheme.typography.titleMedium)
                     var long by remember { mutableStateOf(false) }
                     Text(info.text, Modifier.padding(top = 8.dp), maxLines = if (open) Int.MAX_VALUE else 5, overflow = TextOverflow.Ellipsis, onTextLayout = { if (it.hasVisualOverflow) long = true }, style = body, color = soft)

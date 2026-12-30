@@ -1,5 +1,15 @@
 package com.adrielmusic.app
 
+import com.adrielmusic.app.data.Accent
+import com.adrielmusic.app.data.ThemeMode
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.Config
+import com.adrielmusic.app.ui.screens.PlayerScreen
+import com.adrielmusic.app.ui.AdrielMusicTheme
+import com.adrielmusic.app.playback.PlayerState
+import com.adrielmusic.app.playback.PlayerConnection
+import com.adrielmusic.app.online.LyricsTranslation
+import com.adrielmusic.app.data.Lyrics
 import android.app.Application
 import android.app.Service
 import android.content.Intent
@@ -99,6 +109,30 @@ class PlayerPageTest {
 
     private fun androidx.compose.ui.test.junit4.ComposeContentTestRule.onAllNodesWithTextCount(text: String) =
         onAllNodes(androidx.compose.ui.test.hasText(text)).fetchSemanticsNodes().size
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "w393dp-h851dp-xhdpi")
+    @Test fun `a letra abre pelo cartao, com o karaoke e as outras opcoes`() {
+        val app = ApplicationProvider.getApplicationContext<AdrielMusicApp>()
+        val now = song(1, "Farol", "Lia", "Litoral", "MPB", "pt")
+        val lyrics = Lyrics(now.fileKey, "verso", (1..9).joinToString("\n") { "[00:0$it.00]verso $it" })
+        val links = PlayerLinks(Library(listOf(now), byId = mapOf(1L to now), loaded = true), { ArtistPage.NotFound }, {}, {}, {}, {}, {})
+        rule.setContent {
+            AdrielMusicTheme(ThemeMode.DARK, Accent.entries[0]) {
+                PlayerScreen(
+                    now, mapOf(1L to now), PlayerState(), PlayerConnection(app) {}, false, {}, {}, {}, {}, {}, { Result.success(lyrics) }, { _, _ -> }, true,
+                    false, {}, { _, _, _ -> LyricsTranslation.Failed }, {}, {}, app.karaoke, {}, links,
+                )
+            }
+        }
+        rule.waitUntil(5_000) { rule.onAllNodesWithTextCount("Mostrar letra") == 1 }
+        rule.onNodeWithContentDescription("Letra da música").assertDoesNotExist()
+        for (button in listOf("Ver na televisão", "Volume", "Compartilhar música", "Fila de reprodução")) rule.onNodeWithContentDescription(button).assertExists()
+        rule.onNodeWithText("Karaokê").assertDoesNotExist()
+        rule.onNodeWithText("Mostrar letra").performScrollTo().performClick()
+        rule.onNodeWithText("Karaokê").assertExists()
+        rule.onNodeWithContentDescription("Traduzir para o português").assertExists()
+    }
 
     /** Um tocador que só finge: guarda o que foi pedido. */
     private class Fake(context: Application) : ForwardingPlayer(ExoPlayer.Builder(context).build()) {

@@ -1,5 +1,8 @@
 package com.adrielmusic.app.ui
 
+import kotlinx.coroutines.withContext
+import com.adrielmusic.app.data.artistClues
+import com.adrielmusic.app.data.songsWithArtist
 import kotlinx.coroutines.flow.drop
 import com.adrielmusic.app.data.AVATAR_STAGES
 import com.adrielmusic.app.data.Genre
@@ -312,7 +315,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     suspend fun artistPage(name: String): ArtistPage = try {
-        app.artists.of(name)?.let { ArtistPage.Found(it) } ?: ArtistPage.NotFound
+        withContext(Dispatchers.Default) { library.value.songs.let { songs -> artistClues(songs, name) to songsWithArtist(songs, name).map { it.title } } }
+        .let { (clues, titles) -> app.artists.of(name, clues, titles) }?.let { ArtistPage.Found(it) } ?: ArtistPage.NotFound
     } catch (e: CancellationException) {
         throw e
     } catch (_: Exception) {

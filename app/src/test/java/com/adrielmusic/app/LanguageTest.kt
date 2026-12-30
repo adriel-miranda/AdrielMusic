@@ -4,7 +4,10 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.adrielmusic.app.data.*
+import com.adrielmusic.app.data.artistClues
+import com.adrielmusic.app.data.leadArtists
 import com.adrielmusic.app.online.ArtistInfoSearch
+import com.adrielmusic.app.ui.aboutWhom
 import com.adrielmusic.app.online.pickArtist
 import com.adrielmusic.app.online.videoAddress
 import com.adrielmusic.app.ui.buildLibrary
@@ -100,6 +103,66 @@ class LanguageTest {
 
     private fun page(index: Int, title: String, description: String, text: String) = JSONObject().put("index", index).put("title", title).put("description", description).put("extract", text).put("fullurl", "https://pt.wikipedia.org/wiki/x")
     private fun answer(vararg pages: JSONObject) = JSONObject().put("query", JSONObject().put("pages", JSONArray(pages.toList()))).toString()
+
+    @Test fun `com varios artistas, a biografia e a do principal`() = runBlocking {
+        // A resposta de verdade da Wikipédia: há um baterista de mesmo nome, e o DJ só aparece no artigo da música.
+        val drummer = page(1, "Aaron Smith (musician)", "American drummer (born 1950)", "Aaron \"The A-Train\" Smith (born 1950) is a Nashville-based drummer who has played as a member of multiple bands. Aaron Smith played with Romeo Void.")
+        val dancin = page(2, "Dancin' (Aaron Smith song)", "2004 single by Aaron Smith featuring Luvli", "\"Dancin' \" is a song by the American DJ Aaron Smith featuring American singer Luvli. A remix by the French duo Krono was released in 2013.")
+        val english = JSONObject(answer(page(3, "Aaron Smith", "Topics referred to by the same term", "Aaron Smith may refer to:"), drummer, dancin))
+        english.getJSONObject("query").put("redirects", JSONArray(listOf(JSONObject().put("from", "Aaron Smith (DJ)").put("to", "Dancin' (Aaron Smith song)"))))
+        val name = "Aaron Smith, Krono, Luvli"
+        val title = "Dancin (feat. Luvli) - Krono Remix"
+        val clues = artistClues(listOf(song(title).copy(artist = name)), name)
+        assertEquals(listOf("krono", "luvli", "dancin"), clues)
+        val asked = mutableListOf<String>()
+        val dir = File(context.cacheDir, "bio${System.nanoTime()}")
+        fun search() = ArtistInfoSearch(dir, { null }) { asked += it; if ("//en." in it && "Krono" !in it) english.toString() else answer() }
+        val info = search().of(name, clues, listOf(title))!!
+        assertEquals("Aaron Smith" to "Dancin'", info.name to info.work)
+        assertEquals("Aaron Smith aparece no artigo de “Dancin'”", aboutWhom(name, info))
+        assertEquals(4, asked.size); assertTrue(asked.none { "Dancin" in it })
+        assertEquals(info, search().of(name, clues, listOf(title))); assertEquals(4, asked.size)
+
+        // O principal é o mais procurado, e não o primeiro nome.
+        fun views(title: String, visits: Int, size: Int) = JSONObject().put("title", title).put("length", size).put("pageviews", if (visits == 0) JSONObject() else JSONObject().put("2026-12-01", visits).put("2026-12-02", JSONObject.NULL))
+        fun two(first: Int, second: Int) = ArtistInfoSearch(File(context.cacheDir, "bio${System.nanoTime()}"), { null }) { url ->
+            val asks = android.net.Uri.decode(url)
+            fun band(name: String, address: String) = page(1, name, "banda", "$name é uma banda.").put("fullurl", "https://pt.wikipedia.org/wiki/$address")
+            when {
+                "pvipcontinue=Coldplay" in asks -> answer(views("Coldplay", second, 90))
+                "pageviews" in asks -> JSONObject(answer(views("The Chainsmokers", first, 20), views("Coldplay", 0, 90))).put("continue", JSONObject().put("pvipcontinue", "Coldplay").put("continue", "||info")).toString()
+                "titles=The Chainsmokers|" in asks -> answer(band("The Chainsmokers", "The_Chainsmokers"))
+                "titles=Coldplay|" in asks -> answer(band("Coldplay", "Coldplay"))
+                else -> answer()
+            }
+        }
+        val both = "The Chainsmokers, Coldplay"
+        assertEquals("Coldplay", two(700, 2_900).of(both)!!.name)
+        assertEquals("The Chainsmokers", two(2_900, 700).of(both)!!.name)
+        assertEquals("Coldplay", two(0, 0).of(both)!!.name)
+        assertEquals("The Chainsmokers", two(700, 2_900).of(both, titles = listOf("Música (feat. Coldplay)"))!!.name)
+        assertEquals("The Chainsmokers", two(700, 2_900).of("The Chainsmokers feat. Coldplay")!!.name)
+        assertEquals(listOf(listOf("Aaron Smith"), listOf("Krono", "Luvli")), leadArtists(name, listOf(title)))
+
+        // Um só artista conhecido; nome inteiro com vírgula; dupla que não dá para confirmar.
+        fun only(title: String, text: String) = ArtistInfoSearch(File(context.cacheDir, "bio${System.nanoTime()}"), { null }) { url ->
+            if (android.net.Uri.decode(url).substringAfter("titles=").split('|').any { it == title }) answer(page(1, title, "", text)) else answer()
+        }
+        val gotye = only("Gotye", "Gotye é um cantor belga.").of("Gotye, Kimbra")!!
+        assertEquals("Sobre Gotye", aboutWhom("Gotye, Kimbra", gotye))
+        val tyler = only("Tyler, The Creator", "Tyler, The Creator é um rapper.").of("Tyler, The Creator")!!
+        assertNull(aboutWhom("Tyler, The Creator", tyler))
+        val pedro = only("Pedro (cantor)", "Pedro é um cantor de Recife.")
+        assertNull(pedro.of("Pedro & Paulo"))
+        assertEquals("Pedro", pedro.of("Pedro, Paulo")!!.name)
+
+        // Um "não achei" guardado pela versão anterior é procurado de novo.
+        val old = File(context.cacheDir, "bio${System.nanoTime()}").apply { mkdirs() }
+        val again = ArtistInfoSearch(old, { null }) { answer() }
+        assertNull(again.of("Lia, Rui"))
+        old.listFiles()!!.single().writeText(JSONObject().put("at", System.currentTimeMillis()).toString())
+        assertEquals("Lia", ArtistInfoSearch(old, { null }) { answer(page(1, "Lia", "cantora", "Lia é uma cantora.")) }.of("Lia, Rui")!!.name)
+    }
 
     @Test fun `biografia do artista certo`() = runBlocking {
         val queen = answer(page(1, "Queen (álbum)", "álbum de estreia da banda Queen", "Queen é um álbum."), page(3, "Queen", "banda britânica de rock", "Queen foi uma banda britânica.\nFormada em Londres."), page(2, "Rainha", "monarca", "Rainha é um título."))

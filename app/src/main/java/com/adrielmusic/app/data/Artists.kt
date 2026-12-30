@@ -22,6 +22,28 @@ fun mainArtist(artist: String, exists: (String) -> Boolean): String =
 
 private val pair = Regex(PAIR, RegexOption.IGNORE_CASE)
 
+/** O que diferencia um artista dos outros de mesmo nome: as músicas dele na biblioteca e quem canta com ele. */
+fun artistClues(songs: List<Song>, name: String): List<String> {
+    val main = searchNames(name).mapTo(HashSet(), ::comparable)
+    return songsWithArtist(songs, name).flatMap { song -> song.artist.split(guest).flatMap { it.split(pair) } + TitleKey(song.title).display }
+        .map(::comparable).filter { it.length > 2 && it !in main }.distinct()
+}
+
+private val feat = Regex("""\s*\(?\s*\b(?:feat|ft|featuring|part)\b\.?\s*""", RegexOption.IGNORE_CASE)
+
+/**
+ * Quem pode ser o artista principal de "The Chainsmokers, Coldplay", em grupos: primeiro os que dividem a música, depois
+ * os convidados e quem fez o remix, que aparecem no título, "Dancin (feat. Luvli) - Krono Remix", ou depois de "feat.".
+ */
+fun leadArtists(artist: String, titles: List<String> = emptyList()): List<List<String>> {
+    val parts = artist.split(feat)
+    fun names(text: String) = text.split(guest).map { it.trim().trimEnd(')').trim() }.filter { it.isNotEmpty() }
+    val shared = names(parts.first())
+    val inTitles = titles.map { " ${comparable(it)} " }
+    val (guests, main) = if (inTitles.isEmpty()) emptyList<String>() to shared else shared.partition { name -> inTitles.all { " ${comparable(name)} " in it } }
+    return listOf(main, guests + parts.drop(1).flatMap(::names)).filter { it.isNotEmpty() }
+}
+
 /** Os nomes com que procurar um artista, em ordem: "Gotye, Kimbra" e "Gotye"; "Lia & Caetê" e "Lia". */
 fun searchNames(artist: String): List<String> {
     fun String.before(sign: Regex) = sign.find(this)?.let { substring(0, it.range.first).trim() }.orEmpty()

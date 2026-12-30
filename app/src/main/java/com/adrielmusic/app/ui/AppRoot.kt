@@ -347,7 +347,7 @@ fun AppRoot(
                     DetailScreen(
                         artist?.displayName ?: name, songCount(songs.size) + if (shared.isNotEmpty() && own.isNotEmpty()) "\n${shared.size} com outros artistas" else "",
                         artist?.artworkPath ?: songs.firstNotNullOfOrNull { it.artworkPath }, Icons.Rounded.Person, songs, actions(), nav::navigateUp, roundArt = true,
-                        about = if (name.isBlank()) null else ({ ArtistAbout(page) { page = ArtistPage.Loading; tries++ } }),
+                        about = if (name.isBlank()) null else ({ ArtistAbout(name, page) { page = ArtistPage.Loading; tries++ } }),
                     )
                 }
                 composable("genre?name={name}", listOf(navArgument("name") { type = NavType.StringType; defaultValue = "" })) { entry ->

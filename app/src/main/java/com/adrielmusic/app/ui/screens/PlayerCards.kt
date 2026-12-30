@@ -1,5 +1,6 @@
 package com.adrielmusic.app.ui.screens
 
+import com.adrielmusic.app.ui.aboutWhom
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -159,6 +160,7 @@ private fun AboutArtist(song: Song, artist: String, songs: Int, links: PlayerLin
                     ArtistPage.Offline -> "A biografia aparece quando houver internet."
                     ArtistPage.NotFound -> null
                 }
+                (page as? ArtistPage.Found)?.let { aboutWhom(artist, it.info) }?.let { Text(it, Modifier.padding(top = 12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary) }
                 if (bio != null) Text(bio, Modifier.padding(top = 12.dp), maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = soft)
                 Text(if (page is ArtistPage.Found) "Veja mais" else "Ver músicas", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelLarge)
             }
