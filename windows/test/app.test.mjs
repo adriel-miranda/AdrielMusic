@@ -235,4 +235,18 @@ test('ao abrir de novo, a fila e o ponto continuam lá', { skip }, async () => {
   assert.ok(await seconds() >= at)
 })
 
+test('com as animações do Windows desligadas, o fundo e o personagem não piscam', { skip }, async () => {
+  // Uma animação sem fim e curta demais mostra um ponto qualquer dela a cada quadro.
+  const loops = () => page.evaluate(() => document.getAnimations().map(a => ({ of: a.effect.target.className.baseVal ?? a.effect.target.className, ...a.effect.getTiming() })).filter(t => t.iterations === Infinity).map(t => t.duration))
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.click('.bar-cover'); await page.waitForSelector('.glow i'); await wait(100)
+  const glow = await loops()
+  assert.ok(glow.length >= 3 && glow.every(d => d >= 400), `fundo: ${glow}`)
+  await page.click('[aria-label="Fechar o player"]')
+  await page.click('.nav:has-text("Metas")'); await page.waitForSelector('.avatar.animated'); await wait(100)
+  const avatar = await loops()
+  assert.ok(avatar.length >= 2 && avatar.every(d => d >= 400), `personagem: ${avatar}`)
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+})
+
 test('nenhum erro na tela', { skip }, () => assert.deepEqual(problems, []))
