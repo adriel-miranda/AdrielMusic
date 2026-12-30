@@ -8,6 +8,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -64,7 +65,7 @@ suspend fun MusicDao.pickGenre(ids: List<Long>, genre: String): List<Long> {
     val chosen = ids.toHashSet()
     val artists = songs.filter { it.id in chosen }.mapNotNullTo(HashSet()) { song -> artistOf(song).lowercase().ifEmpty { null } }
     val others = songs.filter { (it.genre.isEmpty() || it.genreHint == GenreHint.GUESS) && it.genreState != GenreState.CHOSEN && artistOf(it).lowercase() in artists }.map { it.id }
-    others.chunked(500).forEach { foundGenre(it, genre, GenreState.AUTO) }
+    others.chunked(500).forEach { foundGenre(it, artistWide(genre), GenreState.AUTO) }
     return others
 }
 
@@ -75,8 +76,8 @@ suspend fun MusicDao.pickGenre(ids: List<Long>, genre: String): List<Long> {
  */
 class GenreFinder(
     private val dao: MusicDao, private val readFile: (Song) -> String,
-    /** Para cada artista, o gênero do primeiro dos nomes dele que o acervo conhece, ou vazio. Lança [IOException] sem resposta. */
-    private val searchArtists: suspend (List<List<String>>) -> List<String>, private val canSearch: () -> Boolean,
+    /** Para cada artista, os gêneros marcados no primeiro dos nomes dele que o acervo conhece, ou nada. Lança [IOException] sem resposta. */
+    private val searchArtists: suspend (List<List<String>>) -> List<List<Pair<String, Int>>>, private val canSearch: () -> Boolean,
     private val canListen: () -> Boolean = { false }, private val openListener: () -> GenreListener = { error("Sem IA") },
     private val pause: suspend (Long) -> Unit = { delay(it) },
 ) {
@@ -101,8 +102,21 @@ class GenreFinder(
         if (watching) return
         watching = true
         scope.launch { for (go in toHear) listen() }
+        scope.launch { applySureGenres() }
         scope.launch {
             keepClassifying(dao.observeWithoutGenreCheck(), pause) { run() }
+        }
+    }
+
+    /** Põe os raps de anime e as bandas sem dúvida no gênero certo sempre que uma música entra, muda de nome ou recebe um gênero. Não toca no que a pessoa escolheu. */
+    internal suspend fun applySureGenres() = withContext(Dispatchers.Default) {
+        val seen = HashMap<Long, Int>()
+        dao.observeSongs().conflate().collect { songs ->
+            songs.filter { it.genreState != GenreState.CHOSEN }
+                .filter { val now = listOf(it.title, it.artist, it.album, it.genre).hashCode(); seen.put(it.id, now) != now }
+                .groupBy { it.sureGenre() }.forEach { (genre, list) ->
+                    if (genre.isNotEmpty()) list.filter { it.genre != genre }.chunked(500).forEach { part -> dao.setSureGenre(part.map { it.id }, genre) }
+                }
         }
     }
 
@@ -174,36 +188,55 @@ class GenreFinder(
     private suspend fun classify(pending: MutableSet<Long>): GenreResult {
         var found = 0
         var unknown = 0
-        suspend fun set(songs: List<Song>, genre: String) {
-            // Um gênero amplo do arquivo só dá lugar a uma variação dele.
-            val (better, same) = songs.partition { genre.isNotEmpty() && (it.genreHint != GenreHint.BROAD || refines(genre, it.genre)) }
+        suspend fun set(songs: List<Song>, genreOf: (Song) -> String) = songs.groupBy(genreOf).forEach { (genre, list) ->
+            val (better, same) = list.partition { genre.isNotEmpty() && (it.genre != genre || it.genreHint == GenreHint.GUESS) }
             better.chunked(500).forEach { part -> dao.foundGenre(part.map { it.id }, genre, GenreState.AUTO) }
             same.chunked(500).forEach { part -> dao.genreChecked(part.map { it.id }, GenreState.AUTO) }
             found += better.size
             unknown += same.count { it.genre.isEmpty() }
         }
+        fun isOpen(song: Song) = song.genre.isEmpty() || song.genreHint == GenreHint.GUESS
         dao.allSongs().filter { it.genreState == GenreState.NEW }.forEach { song ->
             val genre = readFile(song)
             when {
-                song.genreHint == GenreHint.BROAD -> if (refines(genre, song.genre)) set(listOf(song), genre) else dao.genreChecked(listOf(song.id), GenreState.SEARCH)
-                genre.isEmpty() -> dao.genreChecked(listOf(song.id), GenreState.SEARCH)
-                isBroad(genre) -> dao.foundGenre(listOf(song.id), genre, GenreState.SEARCH, GenreHint.BROAD)
-                else -> set(listOf(song), genre)
+                genre.isEmpty() || song.genreHint == GenreHint.BROAD && !refines(genre, song.genre) -> dao.genreChecked(listOf(song.id), GenreState.SEARCH)
+                else -> {
+                    dao.foundGenre(listOf(song.id), genre, GenreState.SEARCH, if (isBroad(genre)) GenreHint.BROAD else GenreHint.RECHECK)
+                    if (!isBroad(genre)) found++
+                }
             }
         }
         val songs = dao.allSongs()
         val artistOf = mainArtists(songs)
         fun keyOf(song: Song) = artistOf(song).lowercase()
-        val known = songs.filter { it.genre.isNotEmpty() && it.genreHint == GenreHint.NONE }.groupBy(::keyOf).mapValues { usualGenre(it.value) }
-        val without = songs.filter { (it.genre.isEmpty() || it.genreHint != GenreHint.NONE) && it.genreState != GenreState.CHOSEN }.groupBy(::keyOf)
+        val known = songs.filter { it.genre.isNotEmpty() && (it.genreHint == GenreHint.NONE || it.genreHint == GenreHint.RECHECK) }.groupBy(::keyOf)
+        val unsettled = songs.filter { (it.genre.isEmpty() || it.genreHint != GenreHint.NONE) && it.genreState != GenreState.CHOSEN }.groupBy(::keyOf)
+        val toSearch = mutableListOf<List<Song>>()
         // O que dá para saber no próprio celular vem antes, para não esperar pela internet.
-        for ((key, list) in without) {
-            if (key.isEmpty()) set(list.filter { it.genreState == GenreState.SEARCH }, "") else known[key]?.let { set(list, it) }
+        for ((key, list) in unsettled) {
+            val searching = list.filter { it.genreState == GenreState.SEARCH }
+            val same = known[key]
+            if (key.isEmpty()) { set(searching) { if (isOpen(it)) "" else it.genre }; continue }
+            if (same == null) { toSearch += searching; continue }
+            val usual = artistWide(usualGenre(same))
+            fun fits(song: Song) = if (isOpen(song) || refines(usual, song.genre)) usual else song.genre
+            val (recheck, others) = list.partition { it.genreHint == GenreHint.RECHECK }
+            when {
+                // A pessoa já disse o gênero de uma música dele: as outras ficam como estão.
+                same.any { it.genreState == GenreState.CHOSEN } -> set(list) { fits(it) }
+                same.any { it.genreHint == GenreHint.NONE } -> { set(others) { fits(it) }; toSearch += recheck }
+                // Por enquanto, só o arquivo de outra música dele informa.
+                else -> {
+                    val open = others.filter(::isOpen)
+                    open.chunked(500).forEach { part -> dao.foundGenre(part.map { it.id }, usual, GenreState.SEARCH, GenreHint.RECHECK) }
+                    found += open.size
+                    toSearch += recheck + open.map { it.copy(genre = usual, genreState = GenreState.SEARCH, genreHint = GenreHint.RECHECK) } + searching.filter { it.genreHint == GenreHint.BROAD }
+                }
+            }
         }
         val queue = ArrayDeque(
-            without.filterKeys { it.isNotEmpty() && it !in known }.values
-                .map { list -> list.filter { it.genreState == GenreState.SEARCH } }.filter { it.isNotEmpty() }
-                // Quem não tem gênero nenhum vem antes de quem só espera a variação; depois, os artistas com mais músicas.
+            toSearch.filter { it.isNotEmpty() }
+                // Quem não tem gênero nenhum vem antes de quem só espera a conferência; depois, os artistas com mais músicas.
                 .sortedWith(compareByDescending<List<Song>> { list -> list.any { it.genre.isEmpty() } }.thenByDescending { it.size }).chunked(TOGETHER),
         )
         var failures = 0
@@ -213,9 +246,10 @@ class GenreFinder(
             val artists = queue.removeFirst()
             try {
                 val genres = searchArtists(artists.map { searchNames(artistOf(it[0])) })
-                artists.zip(genres).forEach { (list, genre) ->
+                artists.zip(genres).forEach { (list, votes) ->
                     // Em um pedido com vários artistas pode faltar algum: esse é procurado sozinho.
-                    if (genre.isEmpty() && artists.size > 1) queue.addLast(listOf(list)) else set(list, genre)
+                    if (votes.isEmpty() && artists.size > 1) queue.addLast(listOf(list))
+                    else artistWide(mostVoted(votes)).let { top -> set(list) { if (isOpen(it)) top else betterGenre(it.genre, votes) } }
                 }
                 failures = 0
                 toHear.trySend(Unit)
@@ -226,8 +260,10 @@ class GenreFinder(
                 pause(PAUSES_MS.getOrNull(failures++) ?: break)
             }
         }
-        queue.forEach { artists -> artists.forEach { list -> list.mapTo(pending) { it.id } } }
-        return GenreResult(found, unknown, if (canSearch()) pending.size else 0)
+        val left = queue.flatten().flatten()
+        left.mapTo(pending) { it.id }
+        // As que já têm um gênero são conferidas em silêncio.
+        return GenreResult(found, unknown, if (canSearch()) left.count { it.genre.isEmpty() } else 0)
     }
 
     private companion object {

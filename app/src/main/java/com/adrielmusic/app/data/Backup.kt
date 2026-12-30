@@ -153,6 +153,10 @@ class Backup(private val context: Context) {
     private val File.entryName get() = "${parentFile?.name}/$name"
     private fun image(name: String) = File(context.filesDir, name)
 
+    /** Cópias de antes da 2.11: o gênero do arquivo ainda não tinha sido comparado com o do acervo. */
+    private fun unchecked(song: JSONObject) =
+        song.optInt("genreRule") < 2 && song.optInt("genreState") == GenreState.AUTO && song.optInt("genreHint") == GenreHint.NONE && song.optString("genre").isNotEmpty()
+
     /** Caminho da capa neste aparelho, se ela veio na cópia. */
     private fun JSONObject.localImage(key: String): String? =
         text(key)?.takeIf(imageName::matches)?.let(::image)?.takeIf { it.exists() }?.path
@@ -165,7 +169,7 @@ class Backup(private val context: Context) {
             put("fileKey", it.fileKey).put("title", it.title).put("artist", it.artist).put("album", it.album).put("albumArtist", it.albumArtist)
             put("track", it.trackNumber).put("durationMs", it.durationMs).put("artwork", it.artworkPath?.let(::File)?.entryName)
             put("addedAt", it.addedAt).put("lastPlayedAt", it.lastPlayedAt).put("favoritedAt", it.favoritedAt)
-            put("editedAt", it.editedAt).put("trimStartMs", it.trimStartMs).put("trimEndMs", it.trimEndMs).put("genre", it.genre).put("genreState", it.genreState).put("genreHint", it.genreHint).put("language", it.language).put("languageState", it.languageState).put("audio", sounds[it.fileKey])
+            put("editedAt", it.editedAt).put("trimStartMs", it.trimStartMs).put("trimEndMs", it.trimEndMs).put("genre", it.genre).put("genreState", it.genreState).put("genreHint", it.genreHint).put("genreRule", 2).put("language", it.language).put("languageState", it.languageState).put("audio", sounds[it.fileKey])
         })
         .put("playlists", array(playlists) { p ->
             put("name", p.playlist.name).put("createdAt", p.playlist.createdAt).put("cover", p.playlist.coverPath?.let(::File)?.entryName)
@@ -193,7 +197,8 @@ class Backup(private val context: Context) {
                 album = it.optString("album"), albumArtist = it.optString("albumArtist"), trackNumber = it.optInt("track"), durationMs = it.optLong("durationMs"),
                 artworkPath = it.localImage("artwork"), addedAt = it.optLong("addedAt"), lastPlayedAt = it.optLong("lastPlayedAt"),
                 favoritedAt = it.optLong("favoritedAt"), editedAt = it.optLong("editedAt"), trimStartMs = it.optLong("trimStartMs"), trimEndMs = it.optLong("trimEndMs"),
-                genre = it.optString("genre"), genreState = it.optInt("genreState").coerceIn(GenreState.NEW, GenreState.CHOSEN), genreHint = it.optInt("genreHint").coerceIn(GenreHint.NONE, GenreHint.BROAD),
+                genre = it.optString("genre"), genreState = if (unchecked(it)) GenreState.SEARCH else it.optInt("genreState").coerceIn(GenreState.NEW, GenreState.CHOSEN),
+                genreHint = if (unchecked(it)) GenreHint.RECHECK else it.optInt("genreHint").coerceIn(GenreHint.NONE, GenreHint.RECHECK),
                 language = it.optString("language"), languageState = it.optInt("languageState").coerceIn(LanguageState.NEW, LanguageState.CHOSEN),
             )
         },

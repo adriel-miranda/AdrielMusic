@@ -314,13 +314,24 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    suspend fun artistPage(name: String): ArtistPage = try {
+    /** As pistas da biblioteca que dizem quem é o artista. */
+    private suspend fun cluesOf(name: String) =
         withContext(Dispatchers.Default) { library.value.songs.let { songs -> artistClues(songs, name) to songsWithArtist(songs, name).map { it.title } } }
-        .let { (clues, titles) -> app.artists.of(name, clues, titles) }?.let { ArtistPage.Found(it) } ?: ArtistPage.NotFound
+
+    suspend fun artistPage(name: String): ArtistPage = try {
+        cluesOf(name).let { (clues, titles) -> app.artists.of(name, clues, titles) }?.let { ArtistPage.Found(it) } ?: ArtistPage.NotFound
     } catch (e: CancellationException) {
         throw e
     } catch (_: Exception) {
         ArtistPage.Offline
+    }
+
+    suspend fun artistPhoto(name: String): PhotoState = try {
+        cluesOf(name).let { (clues, titles) -> app.photos.of(name, clues, titles) }?.let { PhotoState.Found(it) } ?: PhotoState.NotFound
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        PhotoState.Offline
     }
 
     /** Quantas destas músicas ainda esperam o gênero vir da internet. */

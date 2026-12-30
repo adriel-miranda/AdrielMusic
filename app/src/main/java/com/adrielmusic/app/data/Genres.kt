@@ -19,6 +19,8 @@ object GenreHint {
     const val UNSURE = 2
     /** Só "Rock" ou "Metal": falta procurar a variação, como nu metal. */
     const val BROAD = 3
+    /** Veio só do arquivo, que às vezes erra: falta comparar com o do artista no acervo. */
+    const val RECHECK = 4
 }
 
 /** Um gênero da biblioteca; sem nome, reúne as músicas ainda sem gênero. */
@@ -42,6 +44,8 @@ val ROCK_STYLES = listOf(
     "Post-grunge", "Post-hardcore", "Post-punk", "Post-rock", "Power metal", "Rap metal", "Rap rock", "Rock alternativo", "Rock clássico", "Rock cristão", "Rock gótico", "Rock nacional",
     "Rock progressivo", "Rock psicodélico", "Rock and roll", "Shoegaze", "Thrash metal", "Trap metal",
 )
+/** As variações do rap. */
+val RAP_STYLES = listOf(ANIME_RAP)
 private val rockFamily = (ROCK_STYLES + listOf("Rock", "Metal", "Punk")).toHashSet()
 
 /** Diz pouco: vale procurar a variação. */
@@ -67,6 +71,7 @@ private val rockPhrases = listOf(
 
 /** Dizem o gênero em qualquer lugar do texto: "música sertaneja universitária", "samba rock". A ordem importa. */
 private val phrases = listOf(
+    "rap de anime" to ANIME_RAP, "rap de animes" to ANIME_RAP, "rap anime" to ANIME_RAP, "anime rap" to ANIME_RAP,
     "soundtrack" to "Trilha sonora", "trilha sonora" to "Trilha sonora", "original score" to "Trilha sonora",
     "gospel" to "Gospel", "worship" to "Gospel", "louvor" to "Gospel", "christian" to "Gospel", "religious" to "Gospel", "religiosa" to "Gospel",
     "children" to "Infantil", "childrens" to "Infantil", "kids" to "Infantil", "infantil" to "Infantil",
@@ -88,7 +93,7 @@ private val words = mapOf(
     "Eletrônica" to "electronic electronica eletronica eletronico edm house techno trance dubstep dance eurodance electro ambient synthwave hardstyle disco rave",
 ).flatMap { (name, list) -> list.split(' ').map { it to name } }.toMap()
 
-private val known = (GENRES + ROCK_STYLES).associateBy(::comparable)
+private val known = (GENRES + RAP_STYLES + ROCK_STYLES).associateBy(::comparable)
 
 /** O gênero que as pessoas reconhecem em um texto como "Nu Metal", "Hip-Hop/Rap" ou "sertanejo universitário". */
 internal fun knownGenre(text: String): String? {
@@ -109,6 +114,43 @@ internal fun mostVoted(votes: List<Pair<String, Int>>): String {
     if (family != "Rock") return family
     val rock = votes.filter { it.first in rockFamily }
     return rock.filterNot { isBroad(it.first) }.ifEmpty { rock }.sums { it }.maxBy { it.value }.key
+}
+
+/** Já dizem mais do que o gênero do artista: o arquivo que os informa fica com a razão. */
+private val finer = mapOf("Trap" to "Rap", ANIME_RAP to "Rap", "Pagode" to "Samba", "Piseiro" to "Forró", "Phonk" to "Eletrônica", "K-pop" to "Pop", "Reggaeton" to "Latina", "Lo-fi" to "Eletrônica")
+private val themes = setOf("Gospel", "Infantil", "Trilha sonora", "Rock cristão", "Rock nacional")
+/** O que os arquivos costumam trazer no lugar de um gênero brasileiro, que no acervo tem poucas marcas. */
+private val vague = setOf("Pop", "Country", "Latina", "World", "World music", "Brazilian", "Brasil", "Brasileira", "Regional")
+private val brazilian = setOf("Sertanejo", "Forró", "Piseiro", "Pagode", "Samba", "MPB", "Axé", "Funk", "Bossa nova")
+/** Com menos marcas do que isso, o acervo pode estar falando de outro artista de mesmo nome. */
+private const val FEW_VOTES = 5
+private const val MANY_VOTES = 10
+
+/**
+ * Compara o gênero gravado no arquivo ([current]) com as marcas do artista no acervo e devolve o que fica. O do arquivo só sai
+ * quando o acervo é claro: "Alternative" em uma banda de nu metal vira "Nu metal", mas o reggae de quem também canta reggae fica.
+ */
+internal fun betterGenre(current: String, votes: List<Pair<String, Int>>): String {
+    val top = mostVoted(votes)
+    if (top.isEmpty() || top == current || current in themes && !refines(top, current) || finer[current] == top) return current
+    if (current in vague && top in brazilian) return top
+    val rock = current in rockFamily
+    if (rock && top in rockFamily) return if (isBroad(top)) current else top
+    fun votesOf(genre: String) = votes.filter { it.first == genre || genre in rockFamily && it.first in rockFamily }.sumOf { it.second }
+    val mine = votesOf(current)
+    val best = votesOf(top)
+    return if (if (mine > 0) best >= FEW_VOTES && mine * 2 < best else best >= MANY_VOTES) top else current
+}
+
+/** Bandas em que não há dúvida, com ou sem internet. */
+private val signatures = listOf("Nu metal" to "linkin park,link park,linking park,slipknot,korn,limp bizkit,papa roach")
+    .flatMap { (genre, names) -> names.split(',').map { " $it " to genre } }
+
+/** O gênero que o app sabe pela própria música, sem consultar o arquivo nem a internet; vazio se não sabe. */
+internal fun Song.sureGenre(): String {
+    if (isAnimeRap()) return ANIME_RAP
+    val names = " ${comparable(artist)} , ${comparable(title.substringBefore(" - ", ""))} "
+    return signatures.firstOrNull { it.first in names }?.second.orEmpty()
 }
 
 /** Os números do ID3, usados por arquivos antigos: "(17)" é rock. */
@@ -140,7 +182,7 @@ internal fun genreFromTag(tag: String): String {
 fun typedGenre(text: String, existing: Collection<String>): String {
     val name = text.trim().replace(Regex("\\s+"), " ").take(40)
     val plain = comparable(name)
-    return (existing + GENRES + ROCK_STYLES).firstOrNull { comparable(it) == plain } ?: name.replaceFirstChar(Char::uppercaseChar)
+    return (existing + GENRES + RAP_STYLES + ROCK_STYLES).firstOrNull { comparable(it) == plain } ?: name.replaceFirstChar(Char::uppercaseChar)
 }
 
 /** O que faz uma música aparecer na pesquisa pelo gênero: "hip hop" acha as de rap, e "eletro" as eletrônicas. */
@@ -154,6 +196,8 @@ internal fun genreWords(genre: String): String = when (genre) {
     "Trilha sonora" -> "trilha sonora soundtrack"
     "MPB" -> "mpb musica popular brasileira"
     "Clássica" -> "classica musica classica"
+    // "Rap" e "hip hop" acham também as variações.
+    in RAP_STYLES -> "$genre hip hop hip-hop hiphop"
     // "Rock" acha todas as variações.
     in rockFamily -> if (genre.contains("rock", ignoreCase = true)) genre else "$genre rock"
     else -> genre

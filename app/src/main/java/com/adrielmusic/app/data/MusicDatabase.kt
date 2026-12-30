@@ -40,15 +40,19 @@ interface MusicDao {
     fun observeWithoutGenreCheck(): Flow<Int>
 
     /** Não vale para as que receberam um gênero enquanto o app procurava. */
-    @Query("UPDATE songs SET genre = :genre, genreState = :state, genreHint = :hint WHERE id IN (:ids) AND genreState < 3 AND (genre = '' OR genreHint IN (1, 3))")
+    @Query("UPDATE songs SET genre = :genre, genreState = :state, genreHint = :hint WHERE id IN (:ids) AND genreState < 3 AND (genre = '' OR genreHint IN (1, 3, 4))")
     suspend fun foundGenre(ids: List<Long>, genre: String, state: Int, hint: Int = GenreHint.NONE)
 
     /** A procura não trouxe nada melhor: o que a música já tem fica. */
-    @Query("UPDATE songs SET genreState = :state, genreHint = CASE WHEN :state = 2 AND genreHint = 3 THEN 0 ELSE genreHint END WHERE id IN (:ids) AND genreState < 3")
+    @Query("UPDATE songs SET genreState = :state, genreHint = CASE WHEN :state = 2 AND genreHint IN (3, 4) THEN 0 ELSE genreHint END WHERE id IN (:ids) AND genreState < 3")
     suspend fun genreChecked(ids: List<Long>, state: Int)
 
     @Query("UPDATE songs SET genre = :genre, genreHint = :hint WHERE id = :id AND genreState < 3 AND genre = ''")
     suspend fun guessGenre(id: Long, genre: String, hint: Int)
+
+    /** Vale mais do que o gênero que o app já tinha achado. */
+    @Query("UPDATE songs SET genre = :genre, genreState = 2, genreHint = 0 WHERE id IN (:ids) AND genreState < 3")
+    suspend fun setSureGenre(ids: List<Long>, genre: String)
 
     @Query("UPDATE songs SET genre = :genre, genreState = 3, genreHint = 0 WHERE id IN (:ids)")
     suspend fun chooseGenreOf(ids: List<Long>, genre: String)
@@ -355,7 +359,7 @@ data class Lyrics(
     companion object { const val RULE = 1 }
 }
 
-@Database(entities = [Song::class, Playlist::class, PlaylistSong::class, IgnoredFile::class, Listen::class, ListEntry::class, Lyrics::class, SongLoudness::class], version = 10)
+@Database(entities = [Song::class, Playlist::class, PlaylistSong::class, IgnoredFile::class, Listen::class, ListEntry::class, Lyrics::class, SongLoudness::class], version = 11)
 abstract class MusicDatabase : RoomDatabase() {
     abstract fun dao(): MusicDao
 }
@@ -439,4 +443,10 @@ val MIGRATION_9_10 = object : Migration(9, 10) {
         db.execSQL("ALTER TABLE songs ADD COLUMN languageState INTEGER NOT NULL DEFAULT 0")
         db.execSQL("UPDATE songs SET genreState = 0, genreHint = 3 WHERE genreState IN (1, 2) AND genre IN ('Rock', 'Metal', 'Punk', 'Gospel')")
     }
+}
+
+/** 2.11: confere no acervo os gêneros que vieram só do arquivo. Até a resposta, a música fica com o que tem. */
+val MIGRATION_10_11 = object : Migration(10, 11) {
+    override fun migrate(db: SupportSQLiteDatabase) =
+        db.execSQL("UPDATE songs SET genreState = 1, genreHint = CASE WHEN genre <> '' AND genreHint = 0 THEN 4 ELSE genreHint END WHERE genreState = 2")
 }

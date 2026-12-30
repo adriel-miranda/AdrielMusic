@@ -417,7 +417,7 @@ fun AppRoot(
                     { song -> menu = MenuTarget(song, fromPlayer = true) }, vm::lyrics, vm::setLyricsOffset, settings.liveLyrics,
                     settings.translateLyrics, { on -> vm.updateSettings { it.copy(translateLyrics = on) } }, vm::translateLyrics, ::share, { sharing = it }, vm.karaoke, vm::say,
                     PlayerLinks(
-                        library, vm::artistPage, { name -> setShowPlayer(false); openArtist(name) }, { key -> setShowPlayer(false); openAlbum(key) },
+                        library, vm::artistPage, vm::artistPhoto, { name -> setShowPlayer(false); openArtist(name) }, { key -> setShowPlayer(false); openAlbum(key) },
                         { name -> setShowPlayer(false); openGenre(name) }, { tag -> setShowPlayer(false); openLanguage(tag) }, { showTv = true },
                     ),
                 )

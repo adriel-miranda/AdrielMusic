@@ -19,8 +19,8 @@ android {
         applicationId = "com.adrielmusic.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 15
-        versionName = "2.10.1"
+        versionCode = 17
+        versionName = "2.12.0"
     }
 
     signingConfigs {

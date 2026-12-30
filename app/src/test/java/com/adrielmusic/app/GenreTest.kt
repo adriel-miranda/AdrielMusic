@@ -20,6 +20,7 @@ import com.adrielmusic.app.data.edited
 import com.adrielmusic.app.data.genreFromTag
 import com.adrielmusic.app.data.genreWords
 import com.adrielmusic.app.data.goals
+import com.adrielmusic.app.data.betterGenre
 import com.adrielmusic.app.data.knownGenre
 import com.adrielmusic.app.data.listeningHistory
 import com.adrielmusic.app.data.mergedWith
@@ -27,13 +28,14 @@ import com.adrielmusic.app.data.pickGenre
 import com.adrielmusic.app.data.searchNames
 import com.adrielmusic.app.data.typedGenre
 import com.adrielmusic.app.data.withGenre
-import com.adrielmusic.app.online.artistGenre
+import com.adrielmusic.app.online.artistTags
 import com.adrielmusic.app.ui.buildLibrary
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -45,6 +47,9 @@ import java.time.ZoneOffset
 
 @RunWith(RobolectricTestRunner::class)
 class GenreTest {
+    private fun artistGenre(json: String, names: List<String>) = mostVoted(artistTags(json, names))
+    private fun tags(genre: String) = if (genre.isEmpty()) emptyList() else listOf(genre to 9)
+
     private fun song(key: String, artist: String, genre: String = "", state: Int = GenreState.NEW) = Song(uri = "u$key", fileKey = key, title = key, artist = artist, genre = genre, genreState = state)
 
     @Test fun `gravado no arquivo`() {
@@ -129,7 +134,7 @@ class GenreTest {
             override fun close() { closed++ }
         }
         var online = true
-        val finder = GenreFinder(dao, { mapOf("no arquivo" to "Metalcore", "so rock" to "Rock")[it.title].orEmpty() }, { if (!online) throw IOException(); it.map { names -> site[names[0]].orEmpty() } }, { true }, { listen }, { listener }) {}
+        val finder = GenreFinder(dao, { mapOf("no arquivo" to "Metalcore", "so rock" to "Rock")[it.title].orEmpty() }, { if (!online) throw IOException(); it.map { names -> tags(site[names[0]].orEmpty()) } }, { true }, { listen }, { listener }) {}
         suspend fun genres() = dao.allSongs().associate { it.title to it.genre }
         finder.run(); finder.listen()
         val expected = mapOf("antiga" to "Nu metal", "no arquivo" to "Metalcore", "pop no site" to "Metal", "desconhecida" to "Metal", "minha" to "Rock", "ouvida" to "", "so rock" to "Grunge", "incerta" to "", "sem arquivo" to "")
@@ -147,14 +152,14 @@ class GenreTest {
         dao.insertSong(song("fora do ar", "Trio")); dao.insertSong(song("outra", "Trio")); finder.run(); finder.listen()
         assertEquals("Punk" to "", genres().let { it["fora do ar"] to it["outra"] })
         online = true
-        val again = GenreFinder(dao, { "" }, { it.map { "Hardcore" } }, { true }) {}
+        val again = GenreFinder(dao, { "" }, { it.map { tags("Hardcore") } }, { true }) {}
         again.run()
         assertEquals("Hardcore" to "Hardcore", genres().let { it["fora do ar"] to it["outra"] })
         assertEquals(setOf(com.adrielmusic.app.data.GenreHint.NONE, com.adrielmusic.app.data.GenreHint.UNSURE, com.adrielmusic.app.data.GenreHint.GUESS), dao.allSongs().map { it.genreHint }.toSet())
 
         // Se a rede não abre no aparelho, o app segue sem ela.
         dao.insertSong(song("sem rede", "", state = GenreState.AUTO))
-        GenreFinder(dao, { "" }, { it.map { "" } }, { true }, { true }, { throw UnsatisfiedLinkError() }) {}.listen()
+        GenreFinder(dao, { "" }, { it.map { tags("") } }, { true }, { true }, { throw UnsatisfiedLinkError() }) {}.listen()
         assertEquals("", genres()["sem rede"])
 
         // Música adicionada depois é classificada e, se preciso, ouvida, sem ninguém pedir.
@@ -166,7 +171,7 @@ class GenreTest {
         GenreFinder(dao, { "" }, { kotlinx.coroutines.awaitCancellation() }, { true }, { true }, { auto }) {}.watch(stuck)
         kotlinx.coroutines.withTimeout(10_000) { while (genres()["sem artista"] != "Jazz") kotlinx.coroutines.delay(20) }
         stuck.coroutineContext[kotlinx.coroutines.Job]!!.cancel()
-        GenreFinder(dao, { "" }, { it.map { "" } }, { true }, { true }, { auto }) {}.watch(scope)
+        GenreFinder(dao, { "" }, { it.map { tags("") } }, { true }, { true }, { auto }) {}.watch(scope)
         dao.insertSong(song("chegou agora", "Quarteto", state = GenreState.SEARCH))
         // Uma atrás da outra, inclusive no meio de uma procura.
         for (n in 1..40) { dao.insertSong(song("lote $n", "Artista $n", state = GenreState.SEARCH)); kotlinx.coroutines.delay(n % 7L) }
@@ -199,7 +204,7 @@ class GenreTest {
         ).forEach { dao.insertSong(it) }
         val asked = mutableListOf<String>(); val pauses = mutableListOf<Long>()
         var online = false; var allowed = true
-        val finder = GenreFinder(dao, { if (it.title == "arquivo") "Axé" else "" }, { if (!online) throw IOException(); it.map { names -> asked += names.first(); if (names.first() == "Banda") "Rock" else "" } }, { allowed }) { pauses += it }
+        val finder = GenreFinder(dao, { if (it.title == "arquivo") "Axé" else "" }, { if (!online) throw IOException(); it.map { names -> asked += names.first(); tags(if (names.first() == "Banda") "Rock" else "") } }, { allowed }) { pauses += it }
         suspend fun run(): GenreResult { val r = CoroutineScope(Dispatchers.Unconfined).async(start = CoroutineStart.UNDISPATCHED) { finder.results.first() }; finder.run(); return r.await() }
         suspend fun genres() = dao.allSongs().associate { it.title to it.genre }
 
@@ -209,7 +214,7 @@ class GenreTest {
         assertEquals(emptyList<String>(), asked)
         allowed = true
         assertEquals(GenreResult(1, 2), run())
-        assertEquals(setOf("Fora do acervo", "Banda", "Ninguém"), asked.toSet())
+        assertEquals(setOf("Lia", "Fora do acervo", "Banda", "Ninguém"), asked.toSet())
         assertEquals("Rock", genres()["banda"])
         // O que já foi procurado não é procurado de novo, e a escolha da pessoa fica.
         asked.clear(); finder.run()
@@ -251,7 +256,7 @@ class GenreTest {
         for (n in 1..6) dao.insertSong(song("m$n", "Artista $n", state = GenreState.SEARCH))
         var asks = 0
         // Duas recusas para cada resposta: nenhuma música pode ficar para trás.
-        GenreFinder(dao, { "" }, { if (asks++ % 3 != 2) throw IOException("503"); it.map { names -> if (names[0] == "Artista 3" && it.size > 1) "" else "Rock" } }, { true }) {}.run()
+        GenreFinder(dao, { "" }, { if (asks++ % 3 != 2) throw IOException("503"); it.map { names -> tags(if (names[0] == "Artista 3" && it.size > 1) "" else "Rock") } }, { true }) {}.run()
         assertEquals(List(6) { "Rock" }, dao.allSongs().map { it.genre })
 
         // Fora do ar por muito tempo: desiste da rodada, sem dar as músicas por procuradas, e depois continua sozinho.
@@ -261,7 +266,7 @@ class GenreTest {
         finder.run()
         assertEquals(6 to 1, asks to dao.observeWithoutGenreCheck().first())
         val scope = CoroutineScope(Dispatchers.Default)
-        GenreFinder(dao, { "" }, { it.map { "Jazz" } }, { true }) {}.watch(scope)
+        GenreFinder(dao, { "" }, { it.map { tags("Jazz") } }, { true }) {}.watch(scope)
         kotlinx.coroutines.withTimeout(10_000) { dao.observeWithoutGenreCheck().first { it == 0 } }
         dao.insertSong(song("nova", "Mais um", state = GenreState.SEARCH))
         kotlinx.coroutines.withTimeout(10_000) { dao.observeWithoutGenreCheck().first { it == 0 } }
@@ -298,5 +303,71 @@ class GenreTest {
         val g = goals(listens, day, ZoneOffset.UTC, genres)
         assertEquals("Rap", g.weekGenre?.name)
         assertEquals(listOf(2L, 2L), listOf("De tudo um pouco", "Meu estilo").map { name -> g.achievements.first { it.name == name }.value })
+    }
+
+    @Test fun `rap de anime e so de anime`() {
+        fun anime(title: String, artist: String = "", album: String = "", genre: String = "") = com.adrielmusic.app.data.isAnimeRap(title, artist, album, genre)
+        val yes = listOf(
+            anime("Rap do Itadori/Sukuna (Jujutsu Kaisen) - Você Não Vai Predominar", "AniRap"), anime("Tipo Luffy (One Piece)", "MHRAP"), anime("Vibe Zabuza - O Demônio do Gás Oculto (Animes Style Trap)", "MHRAP"),
+            anime("Gear 5 (Luffy)", "Basara"), anime("Rap do Brook", "Basara"), anime("Sharingan (Naruto) - Kakashi", "Mhrap feat. Enygma"), anime("Rap do Zoro", "Fulano"), anime("O Alquimista", "7 Minutoz", "Fullmetal Alchemist"),
+            anime("Meu Domínio - Sukuna", "Alguém", genre = "Trap"), anime("Rap do Levi", ""), anime("3 Divindades | Mikey, Senju e South (Tokyo Revengers)", "AniRap"), anime("NARUTO RAP", "Shofu"),
+        )
+        assertEquals(yes.map { true }, yes)
+        val no = listOf(
+            anime("Homem-Aranha 2099 (Homem-Aranha: Através do Aranhaverso)", "MHRAP"), anime("Rap do Minecraft", "Tauz"), anime("Rap do Free Fire", "7 Minutoz"), anime("Blue Bird (Naruto)", "Ikimonogakari", "Naruto Shippuden"),
+            anime("Pain", "Three Days Grace", genre = "Rock"), anime("Light", "Kid Cudi", genre = "Rap"), anime("Nirvana - Bleach", "Nirvana"), anime("Diário de um Detento", "Racionais MC's", genre = "Rap"), anime("Rap God", "Eminem", genre = "Rap"),
+            anime("In the End", "Linkin Park", genre = "Nu metal"), anime("Lose Yourself", "Eminem", genre = "Rap"), anime("Power", "Kanye West", genre = "Rap"), anime("Unravel", "TK", "Tokyo Ghoul"),
+        )
+        assertEquals(no.map { false }, no)
+        assertEquals("Rap de anime", genreFromTag("Anime Rap"))
+        assertEquals("Rap de anime", typedGenre("rap de ANIME", emptyList()))
+        assertEquals(true, "hip hop" in genreWords("Rap de anime") && genreWords("Rap de anime").startsWith("Rap"))
+    }
+
+    @Test fun `o acervo corrige o arquivo so quando e claro`() {
+        val linkin = listOf("Nu metal" to 45, "Rock" to 23, "Rap rock" to 19, "Metal" to 14, "Rock alternativo" to 11, "Pop" to 4, "Rap" to 1)
+        assertEquals(List(6) { "Nu metal" }, listOf("Rock alternativo", "Rock", "Rap rock", "Pop", "Rap", "Nu metal").map { betterGenre(it, linkin) })
+        // Quem canta os dois fica com o do arquivo; o acervo com poucas marcas pode ser de um homônimo.
+        assertEquals("Reggae", betterGenre("Reggae", listOf("Pop" to 9, "Reggae" to 5)))
+        assertEquals("Sertanejo", betterGenre("Sertanejo", listOf("Metal" to 4)))
+        assertEquals("Sertanejo", betterGenre("Pop", listOf("Sertanejo" to 12)))
+        assertEquals(listOf("Trap", "Gospel", "Rock nacional", "Trilha sonora", "Rock"), listOf("Trap" to "Rap", "Gospel" to "Pop", "Rock nacional" to "Rock alternativo", "Trilha sonora" to "Pop", "Rock" to "Rock").map { (now, top) -> betterGenre(now, listOf(top to 50)) })
+        assertEquals("Sertanejo", betterGenre("Country", listOf("Country" to 2, "Sertanejo" to 3)))
+        assertEquals("Pop", betterGenre("Pop", emptyList()))
+    }
+
+    @Test fun `atualizar confere todas, sem tocar no que a pessoa escolheu`() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext<Context>(), MusicDatabase::class.java).allowMainThreadQueries().build()
+        val dao = db.dao()
+        val auto = GenreState.AUTO
+        listOf(
+            song("Numb", "Linkin Park", "Rock alternativo", auto), song("Faint", "Jay-Z, Linkin Park", "Pop", auto), song("Linkin Park - Lost", "", "Rock", auto), song("escolhida LP", "Linkin Park", "Rock", GenreState.CHOSEN),
+            song("errada", "Banda", "Pop", auto), song("certa", "Raro", "Forró", auto), song("Rap do Goku", "Raro", "Forró", auto), song("palpite", "Ninguém", "Jazz", auto), song("do lado", "Dono", "Samba", auto), song("dona", "Dono", "Axé", GenreState.CHOSEN),
+        ).forEach { dao.insertSong(it) }
+        val raw = db.openHelper.writableDatabase
+        raw.execSQL("UPDATE songs SET genreHint = 1 WHERE title = 'palpite'")
+        com.adrielmusic.app.data.MIGRATION_10_11.migrate(raw)
+        var online = false
+        val site = mapOf("Banda" to listOf("Metalcore" to 30), "Raro" to listOf("Rock" to 2), "Dono" to listOf("Pop" to 90), "Linkin Park" to listOf("Nu metal" to 45))
+        val finder = GenreFinder(dao, { "" }, { if (!online) throw IOException(); it.map { names -> site[names.last()].orEmpty() } }, { true }) {}
+        suspend fun genres() = dao.allSongs().associate { it.title to it.genre }
+        val before = genres()
+        finder.run()
+        // Sem internet, nada muda até o acervo responder.
+        assertEquals(before, genres())
+        val scope = CoroutineScope(Dispatchers.Default)
+        scope.launch { finder.applySureGenres() }
+        val sure = before + mapOf("Numb" to "Nu metal", "Faint" to "Nu metal", "Linkin Park - Lost" to "Nu metal", "Rap do Goku" to "Rap de anime")
+        kotlinx.coroutines.withTimeout(10_000) { while (genres() != sure) kotlinx.coroutines.delay(20) }
+        online = true; finder.run()
+        assertEquals(sure + ("errada" to "Metalcore"), genres())
+        assertEquals(0 to com.adrielmusic.app.data.GenreHint.GUESS, dao.observeWithoutGenreCheck().first() to dao.allSongs().first { it.title == "palpite" }.genreHint)
+        // Uma música nova já entra no lugar certo, e a escolha de uma não leva as outras do artista para o rap de anime.
+        dao.insertSong(song("Tipo Zoro", "Alguém", "Rap", auto)); dao.insertSong(song("outra", "Alguém", state = auto))
+        kotlinx.coroutines.withTimeout(10_000) { while (genres()["Tipo Zoro"] != "Rap de anime") kotlinx.coroutines.delay(20) }
+        dao.pickGenre(listOf(dao.allSongs().first { it.title == "Tipo Zoro" }.id), "Rap de anime")
+        assertEquals("Rap", genres()["outra"])
+        scope.coroutineContext[kotlinx.coroutines.Job]!!.cancel()
+        db.close()
     }
 }

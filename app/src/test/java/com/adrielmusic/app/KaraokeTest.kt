@@ -200,13 +200,15 @@ class KaraokeTest {
         assertEquals("Não foi possível preparar o karaokê de “Música 3”.", withTimeout(20_000) { said.await() })
         withTimeout(20_000) { karaoke.work.first { it.isEmpty() } }
         assertEquals(0, karaoke.ready.value.size)
-        // Cancelar no mesmo instante e pedir de novo.
-        val again = Karaoke(context, SettingsStore(context), scope, FakeMaker())
+        // Cancelar no mesmo instante e pedir de novo. A trava impede que o primeiro pedido termine antes do cancelamento.
+        val hold = CompletableDeferred<Unit>()
+        val again = Karaoke(context, SettingsStore(context), scope, FakeMaker(hold))
         again.prepare(song(5)) { }
         again.cancel(5)
         assertEquals(0, again.work.value.size)
         val done = CompletableDeferred<String>()
         again.prepare(song(5)) { done.complete(it) }
+        hold.complete(Unit)
         assertEquals("Karaokê de “Música 5” pronto.", withTimeout(20_000) { done.await() })
         assertEquals(0, again.work.value.size)
         again.deleteAll()

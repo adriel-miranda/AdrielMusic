@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import com.adrielmusic.app.data.Song
 import com.adrielmusic.app.data.comparable
 import com.adrielmusic.app.online.ArtistInfo
+import com.adrielmusic.app.online.ArtistPhoto
 import com.adrielmusic.app.online.videoAddress
 
 /** Se o celular está conectado agora; muda sozinho quando a internet cai ou volta. */
@@ -61,6 +62,17 @@ sealed interface ArtistPage {
     data object NotFound : ArtistPage
     data class Found(val info: ArtistInfo) : ArtistPage
 }
+
+sealed interface PhotoState {
+    data object Loading : PhotoState
+    /** Sem internet: aí vale a capa. */
+    data object Offline : PhotoState
+    data object NotFound : PhotoState
+    data class Found(val photo: ArtistPhoto) : PhotoState
+}
+
+/** A capa só entra no lugar da foto do artista quando falta internet. */
+internal fun coverInstead(photo: PhotoState, online: Boolean) = photo == PhotoState.Offline || photo !is PhotoState.Found && !online
 
 /** De quem é o texto, quando não é do nome inteiro que está na página. */
 internal fun aboutWhom(artist: String, info: ArtistInfo): String? = when {

@@ -14,6 +14,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import com.adrielmusic.app.data.GENRES
 import com.adrielmusic.app.data.GenreHint
+import com.adrielmusic.app.data.RAP_STYLES
 import com.adrielmusic.app.data.ROCK_STYLES
 import com.adrielmusic.app.data.Song
 import com.adrielmusic.app.data.typedGenre
@@ -24,7 +25,7 @@ fun GenreDialog(songs: List<Song>, existing: List<String>, onDismiss: () -> Unit
     val now = songs.map { it.genre }.distinct().singleOrNull().orEmpty()
     var chosen by rememberSaveable { mutableStateOf(now) }
     var other by rememberSaveable { mutableStateOf("") }
-    val options = remember(existing) { (existing.filter { it.isNotBlank() && it !in ROCK_STYLES } + GENRES).distinct() }
+    val options = remember(existing) { (existing.filter { it.isNotBlank() && it !in ROCK_STYLES && it !in RAP_STYLES } + GENRES).distinct() }
     val guess = songs.any { it.genreHint == GenreHint.GUESS }
     val result = if (other.isBlank()) chosen else typedGenre(other, existing)
     fun save() { onPick(result); onDismiss() }
@@ -46,6 +47,8 @@ fun GenreDialog(songs: List<Song>, existing: List<String>, onDismiss: () -> Unit
                     names.forEach { FilterChip(it == result, { chosen = if (chosen == it && other.isBlank()) "" else it; other = "" }, { Text(it) }) }
                 }
                 Chips(options)
+                Text("Variações do rap", Modifier.padding(top = 10.dp, bottom = 2.dp), style = MaterialTheme.typography.titleSmall)
+                Chips(RAP_STYLES)
                 Text("Variações do rock", Modifier.padding(top = 10.dp, bottom = 2.dp), style = MaterialTheme.typography.titleSmall)
                 Chips(ROCK_STYLES)
             }

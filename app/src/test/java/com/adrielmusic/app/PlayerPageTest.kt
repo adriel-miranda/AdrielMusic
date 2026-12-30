@@ -84,6 +84,7 @@ class PlayerPageTest {
         val opened = mutableListOf<String>()
         val links = PlayerLinks(
             library, { ArtistPage.Found(ArtistInfo(it, "cantora", "$it canta desde cedo.", "https://pt.wikipedia.org/wiki/Lia", "pt")) },
+            { com.adrielmusic.app.ui.PhotoState.Found(com.adrielmusic.app.online.ArtistPhoto(java.io.File("foto.jpg"), "Foto: Rui · CC BY 4.0")) },
             { opened += "artista $it" }, { opened += "álbum" }, { opened += "gênero $it" }, { opened += "idioma $it" }, {},
         )
         val lines = parseLrc((1..9).joinToString("\n") { "[00:0$it.00]verso $it" })
@@ -116,7 +117,7 @@ class PlayerPageTest {
         val app = ApplicationProvider.getApplicationContext<AdrielMusicApp>()
         val now = song(1, "Farol", "Lia", "Litoral", "MPB", "pt")
         val lyrics = Lyrics(now.fileKey, "verso", (1..9).joinToString("\n") { "[00:0$it.00]verso $it" })
-        val links = PlayerLinks(Library(listOf(now), byId = mapOf(1L to now), loaded = true), { ArtistPage.NotFound }, {}, {}, {}, {}, {})
+        val links = PlayerLinks(Library(listOf(now), byId = mapOf(1L to now), loaded = true), { ArtistPage.NotFound }, { com.adrielmusic.app.ui.PhotoState.NotFound }, {}, {}, {}, {}, {})
         rule.setContent {
             AdrielMusicTheme(ThemeMode.DARK, Accent.entries[0]) {
                 PlayerScreen(

@@ -1,6 +1,7 @@
 package com.adrielmusic.app.ui.screens
 
 import com.adrielmusic.app.ui.aboutWhom
+import com.adrielmusic.app.ui.coverInstead
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -10,14 +11,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Person
+import coil.compose.AsyncImage
 import com.adrielmusic.app.data.Lyrics
 import com.adrielmusic.app.data.LyricLine
 import com.adrielmusic.app.data.Song
@@ -29,13 +35,14 @@ import com.adrielmusic.app.ui.ArtistPage
 import com.adrielmusic.app.ui.Artwork
 import com.adrielmusic.app.ui.Library
 import com.adrielmusic.app.ui.LocalPlayerColors
+import com.adrielmusic.app.ui.PhotoState
 import com.adrielmusic.app.ui.albumKeyOrTitle
 import com.adrielmusic.app.ui.rememberOnline
 import com.adrielmusic.app.ui.songCount
 
 /** O que os cartões abaixo dos controles mostram e abrem. */
 class PlayerLinks(
-    val library: Library, val artistPage: suspend (String) -> ArtistPage, val onArtist: (String) -> Unit, val onAlbum: (String) -> Unit,
+    val library: Library, val artistPage: suspend (String) -> ArtistPage, val artistPhoto: suspend (String) -> PhotoState, val onArtist: (String) -> Unit, val onAlbum: (String) -> Unit,
     val onGenre: (String) -> Unit, val onLanguage: (String) -> Unit, val onTv: () -> Unit,
 )
 
@@ -142,13 +149,24 @@ private fun Credit(name: String, role: String, action: String? = null, onClick: 
 private fun AboutArtist(song: Song, artist: String, songs: Int, links: PlayerLinks, visible: Boolean) {
     var page by remember(artist) { mutableStateOf<ArtistPage>(ArtistPage.Loading) }
     val online = rememberOnline()
-    LaunchedEffect(artist, visible, online) { if (visible && page !is ArtistPage.Found) page = links.artistPage(artist) }
+    var photo by remember(artist) { mutableStateOf<PhotoState>(PhotoState.Loading) }
+    LaunchedEffect(artist, visible, online) {
+        if (!visible) return@LaunchedEffect
+        if (page !is ArtistPage.Found) page = links.artistPage(artist)
+        if (photo !is PhotoState.Found) photo = links.artistPhoto(artist)
+    }
     val soft = MaterialTheme.colorScheme.onSurfaceVariant
     Surface({ links.onArtist(artist) }, Modifier.fillMaxWidth(), shape = shape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
         Column {
             Box(Modifier.fillMaxWidth().aspectRatio(1.6f)) {
-                Artwork(song.artworkPath, song.albumKeyOrTitle(), Modifier.fillMaxSize(), RoundedCornerShape(0.dp), iconSize = 64.dp)
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.7f), 0.5f to Color.Transparent)))
+                val found = (photo as? PhotoState.Found)?.photo
+                // A capa só entra no lugar da foto quando falta internet.
+                val cover = song.artworkPath.takeIf { coverInstead(photo, online) }
+                Artwork(cover, if (cover == null) artist else song.albumKeyOrTitle(), Modifier.fillMaxSize(), RoundedCornerShape(0.dp), Icons.Rounded.Person, iconSize = 64.dp)
+                // Os rostos costumam ficar na parte de cima.
+                if (found != null) AsyncImage(found.file, "Foto de $artist", Modifier.fillMaxSize(), alignment = BiasAlignment(0f, -0.75f), contentScale = ContentScale.Crop)
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.7f), 0.5f to Color.Transparent, 1f to Color.Black.copy(alpha = if (found != null) 0.45f else 0f))))
+                if (found != null) Text(found.credit, Modifier.align(Alignment.BottomEnd).padding(horizontal = 12.dp, vertical = 6.dp), color = Color.White.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
                 Text("Sobre o artista", Modifier.padding(16.dp), color = Color.White, style = MaterialTheme.typography.titleMedium)
             }
             Column(Modifier.padding(16.dp)) {

@@ -18,8 +18,8 @@ Reprodutor de músicas para Android que toca os arquivos do celular, sem interne
 - **Som**: equalizador, transição suave, volume equilibrado, velocidade e timer para dormir.
 - **Tela própria para televisão**, com capa, letra e próximas músicas.
 - **Ouvir no computador**: um programa para Windows toca as músicas do celular pelo Wi-Fi de casa.
-- **Gêneros e idiomas** descobertos sozinhos, com mais de 40 variações de rock e o palpite de uma IA que ouve a música no aparelho.
-- **Biografia do artista**, créditos e atalho para o clipe no próprio player.
+- **Gêneros e idiomas** descobertos sozinhos, com mais de 40 variações de rock, o rap de anime e o palpite de uma IA que ouve a música no aparelho.
+- **Biografia e foto do artista**, créditos e atalho para o clipe no próprio player.
 - **Mini player sobre outros apps**, opcional.
 - **Estatísticas** da semana, do mês e do ano, com retrospectiva anual.
 - **50 conquistas** e um personagem que evolui com elas, calculados no aparelho.
@@ -108,6 +108,8 @@ A tela rola: capa, verso, título, controles e, abaixo, a prévia da letra, o ar
 
 A biografia vem da Wikipédia, em português ou, se não houver, em inglês (`online/ArtistInfo.kt`), e fica guardada no celular. O app envia só o nome do artista, quando a página dele é aberta ou quando o player é rolado para baixo. Com vários artistas ("Aaron Smith, Krono, Luvli"), se não há artigo para o nome inteiro, vale o do artista principal: o que tem o artigo mais visitado no último mês, com os convidados e quem fez o remix por último. As músicas da biblioteca desempatam artistas de mesmo nome, sem serem enviadas. Artistas pouco conhecidos podem não ter uma.
 
+A foto do cartão **Sobre o artista** é da mesma pessoa ou banda da biografia (`online/ArtistPhoto.kt`): a do artigo da Wikipédia, com o nome do autor, ou, se não houver, a da Deezer. Ela também recebe só o nome do artista, e as músicas da biblioteca são comparadas no celular para separar artistas de mesmo nome. A foto fica guardada; a capa do álbum só aparece no lugar dela quando falta internet.
+
 ### Mini player sobre outros apps
 
 Em **Configurações > Mini player sobre outros apps** (`floating/`). Com a música tocando e o app fora da tela, uma cápsula fica logo abaixo da barra de status, porque o Android não entrega a outro app os toques feitos sobre essa barra. Um toque abre o cartão com o tempo e os controles; arrastar a cápsula para cima a tira até o app ser aberto de novo. Some um minuto depois de pausar, com o celular deitado e em tela cheia. Precisa da autorização "Sobrepor a outros apps", que só pode ser dada nas configurações do Android. No Android 15 ou mais novo, um app instalado por APK pode ter de ser liberado antes em **Informações do app > ⋮ > Permitir configurações restritas**.
@@ -174,6 +176,10 @@ Cada música que entra na biblioteca recebe um gênero (`data/GenreFinder.kt`), 
 2. o que as outras músicas do mesmo artista têm, com preferência para o que a pessoa escolheu;
 3. o do artista no MusicBrainz ou, em "Gotye, Kimbra", o do primeiro. Se o acervo está ocupado, o app insiste com pausas enquanto está aberto e mostra em **Sem gênero** quantas músicas faltam. Só o nome do artista é enviado, e dá para desligar em **Configurações > Descobrir o gênero pela internet**.
 4. o palpite de uma IA que ouve quatro trechos da música no próprio celular, sem internet (`playback/SongGenre.kt`). Aparece como "palpite da IA" no menu da música, e o gênero do artista toma o lugar dele se for achado depois. Desliga em **Configurações > Descobrir o gênero ouvindo a música**.
+
+O gênero do arquivo às vezes erra. Por isso, ele é comparado com as marcas do artista no MusicBrainz, e só dá lugar a elas quando são claras (`betterGenre`): "Alternative" em uma banda de nu metal vira nu metal, mas o reggae de quem também canta reggae fica. Linkin Park, Slipknot, Korn, Limp Bizkit e Papa Roach são nu metal mesmo sem internet.
+
+**Rap de anime** é uma variação do rap (`data/AnimeRap.kt`). O app põe nela a música que tem sinal de rap e fala de um anime no título ou no álbum; raps de jogos, de heróis e aberturas de anime ficam de fora.
 
 O rock é separado em mais de 40 variações, como nu metal, metalcore, grunge e pop punk (`ROCK_STYLES`), pelo arquivo e pelo MusicBrainz. Pesquisar "rock" acha todas.
 
@@ -248,7 +254,7 @@ windows/
 | --- | --- |
 | Música e áudio | Pedida só quando você toca em "Encontrar minhas músicas" ou "Buscar no celular"; depois, o app acha as músicas novas ao abrir |
 | Serviço em primeiro plano, manter ativo | Continuar tocando com a tela apagada |
-| Internet e estado da rede | Pesquisar, ouvir prévias, baixar músicas, buscar letras, gêneros e biografias, baixar o tradutor e, se você ligar, atender o computador |
+| Internet e estado da rede | Pesquisar, ouvir prévias, baixar músicas, buscar letras, gêneros, biografias e fotos de artistas, baixar o tradutor e, se você ligar, atender o computador |
 | Sobrepor a outros apps | Só para o mini player sobre os outros apps, se você ligar e autorizar |
 | Dispositivos conectados em primeiro plano, Wi-Fi multicast | Só com **Ouvir no computador** ligado, para o computador ouvir com a tela do celular apagada |
 

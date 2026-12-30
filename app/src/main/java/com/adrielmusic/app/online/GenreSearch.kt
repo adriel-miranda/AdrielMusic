@@ -4,7 +4,6 @@ import android.net.Uri
 import android.os.SystemClock
 import com.adrielmusic.app.data.comparable
 import com.adrielmusic.app.data.knownGenre
-import com.adrielmusic.app.data.mostVoted
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -20,7 +19,7 @@ object GenreSearch {
     private const val PAUSE_MS = 1_200L
     private var last = 0L
 
-    suspend fun ofArtists(artists: List<List<String>>): List<String> = withContext(Dispatchers.IO) {
+    suspend fun ofArtists(artists: List<List<String>>): List<List<Pair<String, Int>>> = withContext(Dispatchers.IO) {
         delay((last + PAUSE_MS - SystemClock.elapsedRealtime()).coerceIn(0, PAUSE_MS))
         val query = artists.flatten().distinct().joinToString(" OR ") { name -> "artist:\"" + name.replace("\\", " ").replace("\"", " ") + "\"" }
         val c = URL("https://musicbrainz.org/ws/2/artist?fmt=json&limit=${(15 * artists.size).coerceAtMost(100)}&query=" + Uri.encode(query)).openConnection() as HttpURLConnection
@@ -31,7 +30,7 @@ object GenreSearch {
             c.setRequestProperty("User-Agent", "AdrielMusic (Android)")
             if (c.responseCode != 200) throw HttpException(c.responseCode)
             val answer = c.inputStream.bufferedReader().use { it.readText() }
-            try { artists.map { artistGenre(answer, it) } } catch (e: org.json.JSONException) { throw IOException(e) }
+            try { artists.map { artistTags(answer, it) } } catch (e: org.json.JSONException) { throw IOException(e) }
         } finally {
             last = SystemClock.elapsedRealtime()
             c.disconnect()
@@ -39,14 +38,14 @@ object GenreSearch {
     }
 }
 
-/** O gênero do primeiro destes nomes que existe no acervo; vazio se nenhum serve. */
-internal fun artistGenre(json: String, names: List<String>): String = names.firstNotNullOfOrNull { artistGenre(json, it) }.orEmpty()
+/** Os gêneros marcados no primeiro destes nomes que existe no acervo; vazio se nenhum serve. */
+internal fun artistTags(json: String, names: List<String>): List<Pair<String, Int>> = names.firstNotNullOfOrNull { artistTags(json, it) }.orEmpty()
 
 /**
- * O gênero mais marcado do artista com esse nome; nulo se ele não está na resposta e vazio se nenhum serve. As marcas são livres
+ * Os gêneros marcados no artista com esse nome, com quantas pessoas marcaram cada um; nulo se ele não está na resposta e vazio se nenhum serve. As marcas são livres
  * ("american", "nu metal"): só contam as que dizem um gênero conhecido.
  */
-internal fun artistGenre(json: String, name: String): String? {
+internal fun artistTags(json: String, name: String): List<Pair<String, Int>>? {
     val artists = JSONObject(json).optJSONArray("artists") ?: JSONArray()
     val wanted = comparable(name)
     fun JSONArray?.objects() = this?.let { a -> (0 until a.length()).mapNotNull(a::optJSONObject) }.orEmpty()
@@ -55,5 +54,4 @@ internal fun artistGenre(json: String, name: String): String? {
         .map { a -> a.optJSONArray("tags").objects().filter { it.optInt("count") > 0 }.mapNotNull { tag -> knownGenre(tag.optString("name"))?.let { it to tag.optInt("count") } } }
         // Entre artistas de mesmo nome, o mais marcado é o mais conhecido.
         .maxByOrNull { tags -> tags.sumOf { it.second } }
-        ?.let(::mostVoted)
 }

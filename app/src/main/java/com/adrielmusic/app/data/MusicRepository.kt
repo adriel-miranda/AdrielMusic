@@ -270,8 +270,8 @@ class MusicRepository(
                 artist = tag(MediaMetadataRetriever.METADATA_KEY_ARTIST)
                     .ifBlank { if (title.isBlank()) guess.first else "" },
                 album = tag(MediaMetadataRetriever.METADATA_KEY_ALBUM),
-                genre = genre, genreState = if (genre.isEmpty() || isBroad(genre)) GenreState.SEARCH else GenreState.AUTO,
-                genreHint = if (isBroad(genre)) GenreHint.BROAD else GenreHint.NONE,
+                genre = genre, genreState = GenreState.SEARCH,
+                genreHint = if (genre.isEmpty()) GenreHint.NONE else if (isBroad(genre)) GenreHint.BROAD else GenreHint.RECHECK,
                 albumArtist = tag(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST),
                 trackNumber = trackOrder(
                     tag(MediaMetadataRetriever.METADATA_KEY_DISC_NUMBER),
