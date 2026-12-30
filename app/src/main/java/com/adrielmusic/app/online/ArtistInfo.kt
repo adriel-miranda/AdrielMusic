@@ -16,18 +16,20 @@ import java.security.MessageDigest
 
 /**
  * Quem é o artista, em poucas linhas. [page] é o artigo de onde o texto veio. Com [work], ele só é citado
- * no artigo dessa obra.
+ * no artigo dessa obra. [source] é o acervo que tem a página.
  */
-data class ArtistInfo(val name: String, val summary: String, val text: String, val page: String, val language: String, val translated: Boolean = false, val work: String = "")
+data class ArtistInfo(val name: String, val summary: String, val text: String, val page: String, val language: String, val translated: Boolean = false, val work: String = "", val source: String = WIKIPEDIA)
+
+const val WIKIPEDIA = "Wikipédia"
 
 /**
  * A mini biografia vem da Wikipédia: em português e, se não houver, em inglês, traduzida quando o tradutor já está
  * no celular. Em "The Chainsmokers, Coldplay", se não há artigo para o nome inteiro, vale o do artista
- * principal: o que tem o artigo mais visitado. Só o nome do artista é enviado, e só quando a página dele é aberta ou o player é rolado até ele. A resposta fica guardada.
+ * principal: o que tem o artigo mais visitado. Quem não está lá é procurado em outros acervos ([ArtistElsewhere]). Só o nome do artista é enviado, e só quando a página dele é aberta ou o player é rolado até ele. A resposta fica guardada.
  */
 class ArtistInfoSearch(private val dir: File, private val translate: suspend (String) -> String?, private val get: (String) -> String = ::download) {
     /**
-     * Nulo quando não há artigo sobre o artista. Lança [IOException] sem resposta da internet. As pistas de [clues]
+     * Nulo quando nenhum acervo conhece o artista. Lança [IOException] sem resposta da internet. As pistas de [clues]
      * decidem entre artistas de mesmo nome e os [titles] das músicas mostram quem é convidado; não são enviados.
      */
     suspend fun of(artist: String, clues: List<String> = emptyList(), titles: List<String> = emptyList()): ArtistInfo? = withContext(Dispatchers.IO) {
@@ -35,23 +37,32 @@ class ArtistInfoSearch(private val dir: File, private val translate: suspend (St
         if (name.isEmpty()) return@withContext null
         val id = MessageDigest.getInstance("SHA-256").digest(name.toByteArray()).take(12).joinToString("") { "%02x".format(it) }
         val saved = File(dir, "$id.json")
-        read(saved)?.let { (info, at) -> if (System.currentTimeMillis() - at < if (info == null) 7 * DAY_MS else 90 * DAY_MS) return@withContext info }
-        val info = try {
+        val before = read(saved)
+        before?.let { (info, until) -> if (System.currentTimeMillis() < until) return@withContext info }
+        var failure: IOException? = null
+        val article = try {
             val names = searchNames(artist)
             find(artist, clues, false)
                 ?: leadArtists(artist, titles).takeIf { groups -> groups.sumOf { it.size } > 1 }?.firstNotNullOfOrNull { findLead(it, clues) }
                 // "Lia & Rui" pode ser uma dupla: "Lia (cantora)" só serve se der para confirmar que é a mesma.
                 ?: names.last().takeIf { it != artist.trim() }?.let { find(it, clues, true) }
         } catch (e: IOException) {
-            // Sem internet, a que já está guardada continua servindo.
-            return@withContext read(saved)?.first ?: throw e
+            failure = e
+            null
         } catch (e: JSONException) {
-            throw IOException(e)
+            failure = IOException(e)
+            null
         }
+        // Sem internet, a que já está guardada continua servindo.
+        if (failure != null) before?.first?.let { return@withContext it }
+        val info = article ?: ArtistElsewhere(translate, get).run { of(artist, clues, titles).also { failure = failure ?: this.failure } }
+        if (info == null) failure?.let { throw it }
         dir.mkdirs()
         saved.writeText(
             JSONObject().put("at", System.currentTimeMillis()).put("rule", RULE).apply {
-                if (info != null) put("name", info.name).put("summary", info.summary).put("text", info.text).put("page", info.page).put("language", info.language).put("translated", info.translated).put("work", info.work)
+                // Um acervo não respondeu: amanhã pode haver um texto melhor.
+                if (failure != null) put("days", 1)
+                if (info != null) put("name", info.name).put("summary", info.summary).put("text", info.text).put("page", info.page).put("language", info.language).put("translated", info.translated).put("work", info.work).put("source", info.source)
             }.toString(),
         )
         info
@@ -109,16 +120,20 @@ class ArtistInfoSearch(private val dir: File, private val translate: suspend (St
         return found.copy(summary = portuguese?.get(0) ?: found.summary, text = portuguese?.get(1) ?: found.text, translated = portuguese != null)
     }
 
+    /** O que está guardado e até quando vale. */
     private fun read(file: File): Pair<ArtistInfo?, Long>? = try {
         val j = JSONObject(file.readText())
         // Um "não achei" de uma regra antiga é procurado de novo.
         if (!j.has("name") && j.optInt("rule") < RULE) null
-        else (if (j.has("name")) ArtistInfo(j.getString("name"), j.getString("summary"), j.getString("text"), j.getString("page"), j.getString("language"), j.optBoolean("translated"), j.optString("work")) else null) to j.getLong("at")
+        else (if (j.has("name")) ArtistInfo(j.getString("name"), j.getString("summary"), j.getString("text"), j.getString("page"), j.getString("language"), j.optBoolean("translated"), j.optString("work"), j.optString("source", WIKIPEDIA)) else null).let { it to j.getLong("at") + j.optInt("days", days(it)) * DAY_MS }
     } catch (_: IOException) { null } catch (_: JSONException) { null }
+
+    /** Por quanto tempo o que foi achado vale. */
+    private fun days(info: ArtistInfo?) = if (info == null) 7 else if (info.onlyFacts) 30 else 90
 
     private companion object {
         const val DAY_MS = 86_400_000L
-        const val RULE = 2
+        const val RULE = 3
         /** Quantos dos artistas de uma música são procurados. */
         const val MOST = 5
         val KINDS = mapOf(
@@ -129,11 +144,23 @@ class ArtistInfoSearch(private val dir: File, private val translate: suspend (St
 }
 
 private fun download(address: String): String {
+    if (Uri.parse(address).host != "musicbrainz.org") return fetch(address)
+    // Este acervo pede calma e às vezes está ocupado.
+    for (turn in 1..2) {
+        GenreSearch.waitTurn()
+        try { return fetch(address) } catch (e: HttpException) { if (e.code != 503 || turn == 2) throw e }
+        Thread.sleep(1_500)
+    }
+    throw IOException()
+}
+
+private fun fetch(address: String): String {
     val c = URL(address).openConnection() as HttpURLConnection
     try {
         c.connectTimeout = 12_000
         c.readTimeout = 15_000
         c.setRequestProperty("User-Agent", "AdrielMusic (Android)")
+        c.setRequestProperty("Accept-Language", "pt-BR,pt;q=0.9,en;q=0.5")
         if (c.responseCode != 200) throw HttpException(c.responseCode)
         return c.inputStream.bufferedReader().use { it.readText() }
     } finally {
@@ -179,7 +206,7 @@ internal fun pickArtist(json: String, artist: String, language: String, clues: L
 }
 
 /** Os primeiros parágrafos, até um tamanho de mini biografia, sem cortar uma frase. */
-private fun shorten(text: String): String {
+internal fun shorten(text: String): String {
     val all = text.lines().map { it.trim().replace(Regex("\\s+"), " ").replace("( ", "(").replace("()", "") }.filter { it.isNotEmpty() }.joinToString("\n")
     if (all.length <= 1_200) return all
     val cut = all.take(1_200)

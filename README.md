@@ -108,6 +108,8 @@ A tela rola: capa, verso, título, controles e, abaixo, a prévia da letra, o ar
 
 A biografia vem da Wikipédia, em português ou, se não houver, em inglês (`online/ArtistInfo.kt`), e fica guardada no celular. O app envia só o nome do artista, quando a página dele é aberta ou quando o player é rolado para baixo. Com vários artistas ("Aaron Smith, Krono, Luvli"), se não há artigo para o nome inteiro, vale o do artista principal: o que tem o artigo mais visitado no último mês, com os convidados e quem fez o remix por último. As músicas da biblioteca desempatam artistas de mesmo nome, sem serem enviadas. Artistas pouco conhecidos podem não ter uma.
 
+Quem não está na Wikipédia é procurado em outros acervos (`online/ArtistElsewhere.kt`): primeiro uma biografia escrita, no TheAudioDB; se não houver, um resumo com dados da Deezer e do MusicBrainz (origem, início, gêneros, fãs, músicas mais ouvidas e álbuns), que a tela identifica como resumo. Entre artistas de mesmo nome, o app compara os endereços e as músicas e, na dúvida, não mostra nada. O TheAudioDB é consultado com a chave pública de testes dele.
+
 A foto do alto da página do artista e do cartão **Sobre o artista** é da mesma pessoa ou banda da biografia (`online/ArtistPhoto.kt`): a do artigo da Wikipédia, com o nome do autor, ou, se não houver, a da Deezer. Ela também recebe só o nome do artista, e as músicas da biblioteca são comparadas no celular para separar artistas de mesmo nome. A foto fica guardada; a capa do álbum só aparece no lugar dela quando falta internet.
 
 ### Mini player sobre outros apps

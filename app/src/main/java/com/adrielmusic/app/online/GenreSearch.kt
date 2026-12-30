@@ -5,7 +5,6 @@ import android.os.SystemClock
 import com.adrielmusic.app.data.comparable
 import com.adrielmusic.app.data.knownGenre
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -17,10 +16,16 @@ import java.net.URL
 object GenreSearch {
     /** O acervo pede no máximo um pedido por segundo. */
     private const val PAUSE_MS = 1_200L
-    private var last = 0L
+    @Volatile private var last = 0L
+
+    /** Espera a vez de fazer um pedido; quem busca a biografia também usa o acervo. */
+    @Synchronized internal fun waitTurn() {
+        Thread.sleep((last + PAUSE_MS - SystemClock.elapsedRealtime()).coerceIn(0, PAUSE_MS))
+        last = SystemClock.elapsedRealtime()
+    }
 
     suspend fun ofArtists(artists: List<List<String>>): List<List<Pair<String, Int>>> = withContext(Dispatchers.IO) {
-        delay((last + PAUSE_MS - SystemClock.elapsedRealtime()).coerceIn(0, PAUSE_MS))
+        waitTurn()
         val query = artists.flatten().distinct().joinToString(" OR ") { name -> "artist:\"" + name.replace("\\", " ").replace("\"", " ") + "\"" }
         val c = URL("https://musicbrainz.org/ws/2/artist?fmt=json&limit=${(15 * artists.size).coerceAtMost(100)}&query=" + Uri.encode(query)).openConnection() as HttpURLConnection
         try {

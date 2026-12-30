@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import com.adrielmusic.app.data.Song
 import com.adrielmusic.app.data.comparable
 import com.adrielmusic.app.online.ArtistInfo
+import com.adrielmusic.app.online.onlyFacts
 import com.adrielmusic.app.online.ArtistPhoto
 import com.adrielmusic.app.online.videoAddress
 
@@ -105,7 +106,7 @@ fun ArtistAbout(artist: String, page: ArtistPage, onRetry: () -> Unit) {
         Column(Modifier.animateContentSize().padding(16.dp)) {
             when (page) {
                 ArtistPage.Loading -> Text("Procurando a biografia…", style = body, color = soft)
-                ArtistPage.NotFound -> Text("A Wikipédia não tem uma biografia deste artista com este nome.", style = body, color = soft)
+                ArtistPage.NotFound -> Text("Nenhum dos acervos pesquisados conhece um artista com este nome.", style = body, color = soft)
                 ArtistPage.Offline -> Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Não deu para buscar a biografia agora. Confira a internet.", Modifier.weight(1f), style = body, color = soft)
                     TextButton(onRetry) { Text("Tentar de novo") }
@@ -120,11 +121,12 @@ fun ArtistAbout(artist: String, page: ArtistPage, onRetry: () -> Unit) {
                     FlowRow(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                         if (long) TextButton({ open = !open }) { Text(if (open) "Mostrar menos" else "Ler mais") }
                         TextButton({ runCatching { links.openUri(info.page) } }) {
-                            Text("Wikipédia")
+                            Text(info.source)
                             Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, Modifier.padding(start = 6.dp).size(16.dp))
                         }
                     }
-                    if (info.language != "pt") Text(if (info.translated) "Traduzido do inglês pelo celular." else "Este artigo só existe em inglês.", style = MaterialTheme.typography.bodySmall, color = soft)
+                    if (info.onlyFacts) Text("Resumo feito com dados da Deezer e do MusicBrainz: não encontramos uma biografia escrita.", style = MaterialTheme.typography.bodySmall, color = soft)
+                    if (info.language != "pt") Text(if (info.translated) "Traduzido do inglês pelo celular." else "Este texto só existe em inglês.", style = MaterialTheme.typography.bodySmall, color = soft)
                 }
             }
         }

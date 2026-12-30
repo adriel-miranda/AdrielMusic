@@ -58,7 +58,7 @@ class ArtistPhotoSearch(
                 ArtistPhoto(image, picture.credit)
             }
         }
-        (info?.takeIf { it.work.isEmpty() }?.let { attempt { fromWikipedia(it) } }?.let { save(it) } ?: attempt { fromDeezer(artist, info, titles) }?.let { save(it) })?.let { return@withContext it }
+        (info?.takeIf { it.work.isEmpty() && it.source == WIKIPEDIA }?.let { attempt { fromWikipedia(it) } }?.let { save(it) } ?: attempt { fromDeezer(artist, info, titles) }?.let { save(it) })?.let { return@withContext it }
         failure?.let { if (old != null) return@withContext old else throw it }
         write(note, 7 * DAY_MS, null)
         null
@@ -97,49 +97,51 @@ class ArtistPhotoSearch(
         return listOf(value("Artist").take(60), value("LicenseShortName").take(30), "Wikimedia Commons").filter { it.isNotEmpty() }.joinToString(" · ")
     }
 
-    /** O principal é o que tem mais fãs, na mesma ordem da biografia. */
     private fun fromDeezer(artist: String, info: ArtistInfo?, titles: List<String>): Picture? {
-        val groups = (if (info != null) listOf(listOf(info.name)) else emptyList()) + listOf(listOf(artist)) + leadArtists(artist, titles).map { it.take(MOST) }
-        val seen = HashSet<String>()
-        for (names in groups) {
-            val found = names.filter { seen.add(comparable(it)) }.mapNotNull { name ->
-                val same = deezerArtists(json("https://api.deezer.com/search/artist?limit=25&q=" + Uri.encode(name)), name)
-                if (same.size < 2) return@mapNotNull same.firstOrNull()
-                // De mesmo nome: vale o que canta alguma das músicas da biblioteca.
-                val wanted = titles.mapTo(HashSet()) { TitleKey(it).name }
-                same.take(SAME_NAME).firstOrNull { songs(it.id).any { title -> TitleKey(title).name in wanted } } ?: same.first()
-            }
-            found.maxByOrNull { it.fans }?.let { return Picture(it.picture, "Foto: Deezer") }
-        }
-        return null
+        val groups = (if (info != null) listOf(listOf(info.name)) else emptyList()) + listOf(listOf(artist)) + leadArtists(artist, titles)
+        return mainDeezerArtist(groups, titles, ::json, withPicture = true)?.let { Picture(it.picture, "Foto: Deezer") }
     }
-
-    private fun songs(id: Long): List<String> =
-        deezerData(json("https://api.deezer.com/artist/$id/top?limit=50")).map { it.optString("title") }
 
     private companion object {
         const val HOUR_MS = 3_600_000L
         const val DAY_MS = 24 * HOUR_MS
-        const val MOST = 5
-        const val SAME_NAME = 4
     }
 }
 
-internal class DeezerArtist(val id: Long, val fans: Int, val picture: String)
+/** Sem [sure], há outros de mesmo nome quase tão conhecidos. */
+internal class DeezerArtist(val id: Long, val name: String, val fans: Int, val picture: String, var sure: Boolean = true)
 
-private fun deezerData(json: JSONObject): List<JSONObject> {
+internal fun deezerData(json: JSONObject): List<JSONObject> {
     // A Deezer responde 200 também quando recusa.
     json.optJSONObject("error")?.let { throw IOException(it.optString("message")) }
     val data = json.optJSONArray("data") ?: JSONArray()
     return (0 until data.length()).mapNotNull(data::optJSONObject)
 }
 
-/** Os que têm exatamente esse nome e uma foto, com os mais conhecidos antes. */
-internal fun deezerArtists(json: JSONObject, name: String): List<DeezerArtist> = deezerData(json)
+/** O artista principal: do primeiro grupo de nomes que a Deezer conhece, o que tem mais fãs. */
+internal fun mainDeezerArtist(groups: List<List<String>>, titles: List<String>, json: (String) -> JSONObject, withPicture: Boolean = false): DeezerArtist? {
+    val seen = HashSet<String>()
+    val wanted = titles.mapTo(HashSet()) { TitleKey(it).name }
+    for (names in groups) {
+        val found = names.take(5).filter { seen.add(comparable(it)) }.mapNotNull { name ->
+            val same = deezerArtists(json("https://api.deezer.com/search/artist?limit=25&q=" + Uri.encode(name)), name, withPicture)
+            if (same.size < 2) return@mapNotNull same.firstOrNull()
+            // De mesmo nome: vale o que canta alguma das músicas da biblioteca.
+            same.take(4).firstOrNull { one ->
+                deezerData(json("https://api.deezer.com/artist/${one.id}/top?limit=50")).any { TitleKey(it.optString("title")).name in wanted }
+            } ?: same.first().apply { sure = fans >= 20 * same[1].fans }
+        }
+        found.maxByOrNull { it.fans }?.let { return it }
+    }
+    return null
+}
+
+/** Os que têm exatamente esse nome, com os mais conhecidos antes. */
+internal fun deezerArtists(json: JSONObject, name: String, withPicture: Boolean = true): List<DeezerArtist> = deezerData(json)
     .filter { comparable(it.optString("name")) == comparable(name) }
-    .map { DeezerArtist(it.optLong("id"), it.optInt("nb_fan"), it.optString("picture_xl")) }
+    .map { DeezerArtist(it.optLong("id"), it.optString("name"), it.optInt("nb_fan"), it.optString("picture_xl")) }
     // Sem foto, o endereço vem sem o código da imagem ou com o do desenho de uma silhueta.
-    .filter { it.picture.startsWith("https://") && "/images/artist/" in it.picture && "/artist//" !in it.picture && NO_PICTURE !in it.picture }
+    .filter { !withPicture || it.picture.startsWith("https://") && "/images/artist/" in it.picture && "/artist//" !in it.picture && NO_PICTURE !in it.picture }
     .sortedByDescending { it.fans }
 
 private const val NO_PICTURE = "d41d8cd98f00b204e9800998ecf8427e"
