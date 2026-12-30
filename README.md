@@ -8,7 +8,7 @@ Reprodutor de músicas para Android que toca os arquivos do celular, sem interne
 <br><sub>Músicas, artistas, capas e letra das imagens são fictícios.</sub>
 </p>
 
-> **In English:** AdrielMusic is an offline-first Android music player written in Kotlin with Jetpack Compose, Media3 and Room. It features synced lyrics with on-device translation, karaoke mode with on-device vocal removal, a dedicated TV layout, crossfade, loudness normalization, a 5-band equalizer, listening stats, backups and a home screen widget. The interface is in Brazilian Portuguese.
+> **In English:** AdrielMusic is an offline-first Android music player written in Kotlin with Jetpack Compose, Media3 and Room. It features synced lyrics with on-device translation, karaoke mode with on-device vocal removal, a dedicated TV layout, crossfade, loudness normalization, a 5-band equalizer, listening stats, automatic genres, backups and a home screen widget. A Windows companion (Electron) plays the phone's library over the local network. The interface is in Brazilian Portuguese.
 
 ## O que ele faz
 
@@ -17,15 +17,34 @@ Reprodutor de músicas para Android que toca os arquivos do celular, sem interne
 - **Karaokê sem a voz do cantor**: na hora ou com uma rede neural que roda no próprio aparelho.
 - **Som**: equalizador, transição suave, volume equilibrado, velocidade e timer para dormir.
 - **Tela própria para televisão**, com capa, letra e próximas músicas.
-- **Mais ouvidas, retrospectiva, metas e conquistas**, calculadas no aparelho.
+- **Ouvir no computador**: um programa para Windows toca as músicas do celular pelo Wi-Fi de casa.
+- **Gêneros** descobertos sozinhos, pelo arquivo ou pelo artista.
+- **Estatísticas** da semana, do mês e do ano, com retrospectiva anual.
+- **50 conquistas** e um personagem que evolui com elas, calculados no aparelho.
 - **Editar informações, cortar músicas e criar toques**, sem alterar o arquivo original.
 - **Cópia de segurança** em um arquivo, que se junta ao que já existe ao restaurar.
 - **Cartões** da música, da letra e das mais ouvidas para compartilhar, e **widget**.
 - **Músicas gratuitas** do Jamendo (pelo Openverse) e do Internet Archive.
 
+## Ouvir no computador
+
+As músicas continuam no celular; o computador as toca pelo Wi-Fi, sem passar pela internet.
+
+1. No Windows, gere e abra o instalador (veja **Programa para Windows**). Ele não tem assinatura digital paga, então o Windows pode mostrar "O Windows protegeu o computador": clique em **Mais informações > Executar assim mesmo**.
+2. No celular, abra **Configurações > Ouvir no computador** e ligue a função.
+3. Com os dois no mesmo Wi-Fi, o programa encontra o celular sozinho. Digite nele o código de seis números que aparece no celular. É só na primeira vez.
+
+O programa tem biblioteca, playlists, favoritas, pesquisa, fila, letra com tradução, karaokê, equalizador, transição suave, estatísticas, retrospectiva, gêneros, metas e o personagem das conquistas. O que se ouve, favorita, classifica por gênero ou põe em playlists no computador é guardado no celular. Os gêneros aparecem quando o celular tem a versão 2.9.0 ou mais nova. Baixar, importar, editar e cortar músicas continua sendo no celular.
+
+- **No celular** (`pc/`): um servidor HTTP próprio, desligado por padrão, que só atende endereços da rede local. O código vale enquanto a tela está aberta e é bloqueado depois de cinco erros. Cada computador recebe uma chave, e o celular guarda só o SHA-256 dela. A conversa entre os dois não é criptografada: em Wi-Fi público, deixe a função desligada.
+- **No computador** (`windows/`): só ficam os ajustes, a lista de músicas, as capas e a chave, cifrada pelo Windows. As músicas não são copiadas, então o celular precisa estar ligado e na mesma rede.
+- Se o programa não achar o celular, confira se a rede não é a de visitantes, que costuma isolar os aparelhos, ou digite o endereço que aparece no celular.
+
 ## Tecnologias
 
 Kotlin, Jetpack Compose, Media3 (ExoPlayer, sessão de mídia e Transformer), Room, Coroutines, Coil, Google ML Kit e ONNX Runtime. Android 8.0 (API 26) ou mais novo.
+
+Programa para Windows: Electron e Preact. Windows 10 ou 11 de 64 bits.
 
 ## Como rodar
 
@@ -38,6 +57,19 @@ Pelo terminal (no Windows, `gradlew.bat`), com o Android SDK instalado:
 ./gradlew :app:assembleDebug                          # APK de teste
 ./gradlew :app:testDebugUnitTest :app:lintRelease     # testes e análise
 ```
+
+### Programa para Windows
+
+Com o Node.js 22 ou mais novo, na pasta `windows`:
+
+```
+npm install
+npm start            # abre o programa
+npm test             # testes
+npm run installer    # cria dist/AdrielMusic-Windows-<versão>.exe
+```
+
+`test/app.test.mjs` abre o programa com um celular simulado e mede o som na saída. Precisa do Playwright; sem ele, só os outros testes rodam.
 
 ### Assinar uma versão
 
@@ -116,15 +148,29 @@ As informações editadas e o corte ficam no banco do app; o arquivo da música 
 
 ### Metas e conquistas
 
-São calculadas do histórico de audições (`data/Goals.kt`); só a meta do mês é guardada.
+São 50 conquistas, calculadas do histórico de audições (`data/Goals.kt`); só a meta do mês é guardada.
+
+O personagem evolui com elas em 11 estágios, da **Semente Sonora** à **Divindade da Música**, que pede as 50. Ele balança, pisca e tem brilhos que pulsam; **Configurações > Efeitos visuais** desliga o movimento. Os desenhos são originais e vetoriais: `python3 tools/personagem.py` gera `app/src/main/assets/personagem.json`, usado pelo celular (`ui/Avatar.kt`) e pelo Windows.
+
+### Gêneros
+
+Cada música que entra na biblioteca recebe um gênero (`data/GenreFinder.kt`), nesta ordem:
+
+1. o que está gravado no arquivo;
+2. o que as outras músicas do mesmo artista têm, com preferência para o que a pessoa escolheu;
+3. o do artista no MusicBrainz ou, em "Gotye, Kimbra", o do primeiro. Se o acervo está ocupado, o app insiste com pausas enquanto está aberto e mostra em **Sem gênero** quantas músicas faltam. Só o nome do artista é enviado, e dá para desligar em **Configurações > Descobrir o gênero pela internet**.
+
+O que a pessoa escolhe no menu da música, em **Gênero**, nunca é trocado pelo app, e vale na hora para as outras músicas do mesmo artista que ainda não têm gênero. Pesquisar o gênero mostra todas as músicas dele, e **Biblioteca > Gêneros** reúne cada um.
 
 ### Escolha da letra com tempo
 
 O LRCLIB é aberto e tem versões com o tempo errado. `chooseTimed` compara as versões da mesma música, descarta as que contradizem a maioria e fica com a de duração mais próxima. Ao mudar a regra, aumente `Lyrics.RULE`: as letras guardadas são conferidas de novo.
 
-### Mais ouvidas e retrospectiva
+### Estatísticas e retrospectiva
 
-O app guarda no celular o que você ouve. Cada música conta depois de 30 segundos ouvidos (ou da metade, se tiver menos de 1 minuto). **Início > Mais ouvidas** mostra o ranking de cada mês. A retrospectiva do ano fica na mesma tela e ganha destaque no início em dezembro e janeiro. A contagem começa na versão 2.0.0 e pode ser zerada em **Configurações**.
+O app guarda no celular o que você ouve. Cada música conta depois de 30 segundos ouvidos (ou da metade, se tiver menos de 1 minuto). A aba **Estatísticas** mostra cada semana (de segunda a domingo), mês e ano: minutos, músicas, artistas e gêneros mais ouvidos, a comparação com o período anterior e os períodos passados. O mês também abre semana a semana. A retrospectiva do ano tem uma tela só dela, que fica no ano em Estatísticas e ganha destaque no início em dezembro e janeiro.
+
+Os gêneros contam só as músicas que ainda estão na biblioteca. A contagem começa na versão 2.0.0 e pode ser zerada em **Configurações**.
 
 ## Organização
 
@@ -137,10 +183,11 @@ app/src/main/java/com/adrielmusic/app/
 │   ├── MusicDatabase.kt       banco local (Room)
 │   ├── MusicRepository.kt     importação, leitura das informações e capas
 │   ├── SongList.kt            leitura de listas e comparação com a biblioteca
-│   ├── Listening.kt, Goals.kt histórico, rankings, metas e conquistas
+│   ├── Listening.kt, Goals.kt histórico, estatísticas, metas e conquistas
+│   ├── Genres.kt, GenreFinder.kt  gêneros das músicas
 │   ├── Backup.kt              cópia de segurança
 │   └── SettingsStore.kt       preferências e última fila
-├── online/                    catálogos gratuitos, letras, tradução e downloads
+├── online/                    catálogos gratuitos, letras, tradução, gêneros e downloads
 ├── playback/
 │   ├── PlaybackService.kt     ExoPlayer + MediaSessionService
 │   ├── ListenTracker.kt       conta o tempo ouvido de cada música
@@ -151,6 +198,7 @@ app/src/main/java/com/adrielmusic/app/
 │   ├── VoiceSeparator.kt      separação com a rede neural
 │   └── Mixer.kt, Equalizer.kt, Loudness.kt, SleepTimer.kt, Spectrum.kt
 ├── tv/                        tela própria na televisão
+├── pc/                        servidor para o computador ouvir as músicas
 ├── share/                     cartões para compartilhar
 ├── widget/                    widget da tela inicial
 └── ui/
@@ -158,8 +206,15 @@ app/src/main/java/com/adrielmusic/app/
     ├── MusicViewModel.kt      estado e ações das telas
     ├── Theme.kt, Components.kt, Sheets.kt
     └── screens/               início, biblioteca, artistas, álbuns, playlists,
-                               favoritas, pesquisa, internet, mais ouvidas, retrospectiva, player,
-                               fila e configurações
+                               favoritas, pesquisa, internet, estatísticas, retrospectiva, metas,
+                               player, fila e configurações
+
+windows/
+├── main/                      janela, ligação com o celular e arquivos
+├── ui/                        telas (Preact), som, fila, letra e cores
+├── app/                       página, estilo, fontes e ícones
+├── build/                     ícones e empacotamento
+└── test/                      testes e celular simulado
 ```
 
 ## Permissões
@@ -168,17 +223,18 @@ app/src/main/java/com/adrielmusic/app/
 | --- | --- |
 | Música e áudio | Pedida só quando você toca em "Encontrar minhas músicas" ou "Buscar no celular"; depois, o app acha as músicas novas ao abrir |
 | Serviço em primeiro plano, manter ativo | Continuar tocando com a tela apagada |
-| Internet e estado da rede | Pesquisar, ouvir prévias, baixar músicas, buscar letras e baixar o tradutor |
+| Internet e estado da rede | Pesquisar, ouvir prévias, baixar músicas, buscar letras e gêneros, baixar o tradutor e, se você ligar, atender o computador |
+| Dispositivos conectados em primeiro plano, Wi-Fi multicast | Só com **Ouvir no computador** ligado, para o computador ouvir com a tela do celular apagada |
 
 ## Privacidade
 
-O histórico, as playlists e as músicas ficam no aparelho. A internet é usada para pesquisar e baixar músicas, ler links do Spotify, buscar letras no LRCLIB (pelo título e artista) e baixar o tradutor. O Google ML Kit envia ao Google dados técnicos de uso, sem a letra.
+O histórico, as playlists e as músicas ficam no aparelho. A internet é usada para pesquisar e baixar músicas, ler links do Spotify, buscar letras no LRCLIB (pelo título e artista) e gêneros no MusicBrainz (só pelo nome do artista) e baixar o tradutor. O programa para Windows conversa apenas com o celular, pela rede local. O Google ML Kit envia ao Google dados técnicos de uso, sem a letra.
 
 ## Sobre o projeto
 
 Desenvolvido com ajuda de inteligência artificial: a ideia, a identidade visual e as decisões são do autor, com código escrito em conjunto com o Claude.
 
-Projeto independente, sem vínculo com Spotify, Instagram, Google, LRCLIB, Openverse, Jamendo, Internet Archive ou Deezer.
+Projeto independente, sem vínculo com Spotify, Instagram, Google, LRCLIB, Openverse, Jamendo, Internet Archive, MusicBrainz ou Deezer.
 
 ## Licença
 

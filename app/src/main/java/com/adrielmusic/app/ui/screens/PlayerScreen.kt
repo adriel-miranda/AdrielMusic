@@ -1,5 +1,6 @@
 package com.adrielmusic.app.ui.screens
 
+import androidx.compose.ui.semantics.Role
 import com.adrielmusic.app.share.LyricsShare
 import androidx.compose.material.icons.rounded.Share
 import com.adrielmusic.app.online.LyricsTranslation
@@ -112,8 +113,8 @@ import com.adrielmusic.app.playback.Karaoke
 import com.adrielmusic.app.playback.PlayerConnection
 import com.adrielmusic.app.playback.PlayerState
 import com.adrielmusic.app.ui.Artwork
-import com.adrielmusic.app.ui.Brand
 import com.adrielmusic.app.ui.Equalizer
+import com.adrielmusic.app.ui.Brand
 import com.adrielmusic.app.ui.LocalPlayerColors
 import com.adrielmusic.app.ui.readableOn
 import com.adrielmusic.app.ui.albumKeyOrTitle
@@ -154,13 +155,14 @@ fun MiniPlayer(song: Song, state: PlayerState, player: PlayerConnection, onOpen:
         ) {
             Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Artwork(song.artworkPath, song.albumKeyOrTitle(), Modifier.size(44.dp))
-                Column(Modifier.weight(1f).swipeToSkip(player).padding(horizontal = 12.dp)) {
+                Column(Modifier.weight(1f).swipeToSkip(player).padding(start = 12.dp, end = 4.dp)) {
                     Text(song.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
                     Text(
                         song.displayArtist, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                IconButton(player::previous) { Icon(Icons.Rounded.SkipPrevious, "Anterior", Modifier.size(28.dp)) }
                 IconButton(player::togglePlay) {
                     Icon(if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (state.isPlaying) "Pausar" else "Tocar", Modifier.size(30.dp))
                 }
@@ -179,7 +181,7 @@ fun MiniPlayer(song: Song, state: PlayerState, player: PlayerConnection, onOpen:
 @Composable
 fun PlayerScreen(
     song: Song, songsById: Map<Long, Song>, state: PlayerState, player: PlayerConnection, effects: Boolean,
-    onClose: () -> Unit, onFavorite: (Song) -> Unit, onAddToPlaylist: (Song) -> Unit, onMenu: (Song) -> Unit,
+    onClose: () -> Unit, onArtist: (Song) -> Unit, onFavorite: (Song) -> Unit, onAddToPlaylist: (Song) -> Unit, onMenu: (Song) -> Unit,
     findLyrics: suspend (Song) -> Result<Lyrics?>, onLyricsOffset: (Song, Long) -> Unit, liveLyrics: Boolean,
     translate: Boolean, onTranslate: (Boolean) -> Unit, translateLyrics: suspend (Song, Lyrics, Boolean) -> LyricsTranslation, onShare: (Song) -> Unit,
     onShareLyrics: (LyricsShare) -> Unit, karaoke: Karaoke, say: (String) -> Unit,
@@ -227,7 +229,7 @@ fun PlayerScreen(
                     Column(Modifier.weight(1.2f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(end = 28.dp)) {
                         Header(song, onClose, onShare, { showLyrics = true }, { showQueue = true }, onMenu)
                         if (strip) LyricsStrip(lines, currentLine, verses) { showLyrics = true }
-                        Controls(song, state, player, onFavorite, onAddToPlaylist)
+                        Controls(song, state, player, onArtist, onFavorite, onAddToPlaylist)
                     }
                 }
             } else {
@@ -240,7 +242,7 @@ fun PlayerScreen(
                     Box(Modifier.padding(horizontal = 28.dp).widthIn(max = artMax)) { Cover(song, state, player) }
                     if (effects) Equalizer(state.isPlaying, Modifier.padding(horizontal = 28.dp).fillMaxWidth().height(34.dp), bars = 32, alpha = 0.85f)
                     if (strip) LyricsStrip(lines, currentLine, verses, Modifier.padding(horizontal = 24.dp)) { showLyrics = true }
-                    Column(Modifier.widthIn(max = 520.dp).padding(start = 24.dp, end = 24.dp, bottom = 12.dp)) { Controls(song, state, player, onFavorite, onAddToPlaylist) }
+                    Column(Modifier.widthIn(max = 520.dp).padding(start = 24.dp, end = 24.dp, bottom = 12.dp)) { Controls(song, state, player, onArtist, onFavorite, onAddToPlaylist) }
                 }
             }
         }
@@ -294,17 +296,36 @@ private fun Cover(song: Song, state: PlayerState, player: PlayerConnection) {
     }
 }
 
+/** Em que ponto a música está, com os tempos. Arraste para mudar. */
+@Composable
+internal fun SongProgress(song: Song, state: PlayerState, player: PlayerConnection, modifier: Modifier = Modifier) = Column(modifier) {
+    val scheme = MaterialTheme.colorScheme
+    val position = rememberPosition(player, state)
+    val duration = player.durationMs.takeIf { it > 0 } ?: song.playMs
+    var dragging by remember(song.id) { mutableStateOf<Float?>(null) }
+    val shown = dragging ?: position.toFloat()
+    ThinSlider(
+        shown.coerceIn(0f, duration.coerceAtLeast(1).toFloat()), 0f..duration.coerceAtLeast(1).toFloat(), "Posição na música",
+        formatTime(shown.toLong()), { dragging = it }, { dragging?.let { player.seekTo(it.toLong()) }; dragging = null },
+    )
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        val style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
+        Text(formatTime(shown.toLong()), style = style, color = scheme.onSurfaceVariant)
+        Text(formatTime(duration), style = style, color = scheme.onSurfaceVariant)
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Controls(song: Song, state: PlayerState, player: PlayerConnection, onFavorite: (Song) -> Unit, onAddToPlaylist: (Song) -> Unit) {
+private fun Controls(song: Song, state: PlayerState, player: PlayerConnection, onArtist: (Song) -> Unit, onFavorite: (Song) -> Unit, onAddToPlaylist: (Song) -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val colors = LocalPlayerColors.current
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(song.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.headlineSmall)
             Text(
-                song.displayArtist, Modifier.padding(top = 2.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodyLarge, color = scheme.onSurfaceVariant,
+                song.displayArtist, Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClickLabel = "Ver as músicas do artista", role = Role.Button) { onArtist(song) }.padding(vertical = 3.dp),
+                maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge, color = scheme.onSurfaceVariant,
             )
         }
         IconButton({ onAddToPlaylist(song) }) {
@@ -319,19 +340,7 @@ private fun Controls(song: Song, state: PlayerState, player: PlayerConnection, o
         }
     }
 
-    val position = rememberPosition(player, state)
-    val duration = player.durationMs.takeIf { it > 0 } ?: song.playMs
-    var dragging by remember(song.id) { mutableStateOf<Float?>(null) }
-    val shown = dragging ?: position.toFloat()
-    ThinSlider(
-        shown.coerceIn(0f, duration.coerceAtLeast(1).toFloat()), 0f..duration.coerceAtLeast(1).toFloat(), "Posição na música",
-        formatTime(shown.toLong()), { dragging = it }, { dragging?.let { player.seekTo(it.toLong()) }; dragging = null },
-    )
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        val style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
-        Text(formatTime(shown.toLong()), style = style, color = scheme.onSurfaceVariant)
-        Text(formatTime(duration), style = style, color = scheme.onSurfaceVariant)
-    }
+    SongProgress(song, state, player)
 
     Row(
         Modifier.fillMaxWidth().padding(vertical = 8.dp),

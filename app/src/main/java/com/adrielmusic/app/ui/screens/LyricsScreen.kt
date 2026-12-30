@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -187,6 +188,7 @@ fun LyricsScreen(
                     }
                 }
             }
+            SongProgress(song, state, player, Modifier.align(Alignment.CenterHorizontally).widthIn(max = 520.dp).padding(start = 24.dp, end = 24.dp, bottom = 10.dp))
         }
     }
     if (karaoke && lines.isNotEmpty()) KaraokeScreen(song, lines, current, (translation as? LyricsTranslation.Ready)?.verses.orEmpty(), shift, state, player, karaokeSound, say) { karaoke = false }

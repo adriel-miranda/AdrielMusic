@@ -41,11 +41,12 @@ private val imageName = Regex("(artwork|covers)/[0-9a-f]{16,64}\\.jpg")
  */
 fun Song.mergedWith(saved: Song): Song {
     val info = if (saved.editedAt > editedAt) saved else this
+    val kind = if (saved.genreState > genreState) saved else this
     return copy(
         uri = if (saved.uri == NO_FILE) uri else saved.uri,
         title = info.title, artist = info.artist, album = info.album, albumArtist = info.albumArtist,
         artworkPath = info.artworkPath ?: artworkPath ?: saved.artworkPath,
-        editedAt = info.editedAt, trimStartMs = info.trimStartMs, trimEndMs = info.trimEndMs,
+        genre = kind.genre, genreState = kind.genreState, editedAt = info.editedAt, trimStartMs = info.trimStartMs, trimEndMs = info.trimEndMs,
         addedAt = minOf(addedAt, saved.addedAt), lastPlayedAt = maxOf(lastPlayedAt, saved.lastPlayedAt),
         favoritedAt = maxOf(favoritedAt, saved.favoritedAt),
     )
@@ -163,7 +164,7 @@ class Backup(private val context: Context) {
             put("fileKey", it.fileKey).put("title", it.title).put("artist", it.artist).put("album", it.album).put("albumArtist", it.albumArtist)
             put("track", it.trackNumber).put("durationMs", it.durationMs).put("artwork", it.artworkPath?.let(::File)?.entryName)
             put("addedAt", it.addedAt).put("lastPlayedAt", it.lastPlayedAt).put("favoritedAt", it.favoritedAt)
-            put("editedAt", it.editedAt).put("trimStartMs", it.trimStartMs).put("trimEndMs", it.trimEndMs).put("audio", sounds[it.fileKey])
+            put("editedAt", it.editedAt).put("trimStartMs", it.trimStartMs).put("trimEndMs", it.trimEndMs).put("genre", it.genre).put("genreState", it.genreState).put("audio", sounds[it.fileKey])
         })
         .put("playlists", array(playlists) { p ->
             put("name", p.playlist.name).put("createdAt", p.playlist.createdAt).put("cover", p.playlist.coverPath?.let(::File)?.entryName)
@@ -191,6 +192,7 @@ class Backup(private val context: Context) {
                 album = it.optString("album"), albumArtist = it.optString("albumArtist"), trackNumber = it.optInt("track"), durationMs = it.optLong("durationMs"),
                 artworkPath = it.localImage("artwork"), addedAt = it.optLong("addedAt"), lastPlayedAt = it.optLong("lastPlayedAt"),
                 favoritedAt = it.optLong("favoritedAt"), editedAt = it.optLong("editedAt"), trimStartMs = it.optLong("trimStartMs"), trimEndMs = it.optLong("trimEndMs"),
+                genre = it.optString("genre"), genreState = it.optInt("genreState").coerceIn(GenreState.NEW, GenreState.CHOSEN),
             )
         },
         list("playlists").map { p ->

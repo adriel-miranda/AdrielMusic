@@ -24,6 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.adrielmusic.app.pc.ComputerService
 import com.adrielmusic.app.ui.AdrielMusicTheme
 import com.adrielmusic.app.ui.AppRoot
 import com.adrielmusic.app.ui.MusicViewModel
@@ -89,6 +90,8 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         vm.player.connect()
         vm.sync()
+        // Depois de reiniciar o celular, volta a atender o computador assim que o app abre.
+        if (vm.computers.enabled.value && ComputerService.port.value == null) ComputerService.update(this, on = true)
     }
 
     override fun onStop() {

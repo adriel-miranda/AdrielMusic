@@ -28,6 +28,9 @@ data class Song(
     /** Trecho que toca no app. O arquivo não muda; fim 0 = até o final. */
     @ColumnInfo(defaultValue = "0") val trimStartMs: Long = 0,
     @ColumnInfo(defaultValue = "0") val trimEndMs: Long = 0,
+    @ColumnInfo(defaultValue = "") val genre: String = "",
+    /** De onde veio o gênero; ver [GenreState]. */
+    @ColumnInfo(defaultValue = "0") val genreState: Int = GenreState.NEW,
 ) {
     val isTrimmed get() = trimStartMs > 0 || trimEndMs > 0
     /** Duração do que realmente toca. */

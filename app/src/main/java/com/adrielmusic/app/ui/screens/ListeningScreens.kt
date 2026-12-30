@@ -2,17 +2,14 @@ package com.adrielmusic.app.ui.screens
 
 import androidx.compose.material.icons.rounded.Share
 import com.adrielmusic.app.data.ListeningPeriod
-import com.adrielmusic.app.share.CardRow
 import com.adrielmusic.app.share.TopShare
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,8 +20,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -33,25 +28,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -64,99 +51,17 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.adrielmusic.app.data.ListeningYear
-import com.adrielmusic.app.data.TopSong
+import com.adrielmusic.app.data.ListeningHistory
+import com.adrielmusic.app.data.Span
 import com.adrielmusic.app.ui.Artwork
 import com.adrielmusic.app.ui.Brand
-import com.adrielmusic.app.ui.EmptyState
-import com.adrielmusic.app.ui.ScreenBar
 import com.adrielmusic.app.ui.Wordmark
 import com.adrielmusic.app.ui.songCount
 import kotlinx.coroutines.launch
-import java.text.NumberFormat
 import java.time.LocalDate
-import java.time.YearMonth
-import java.util.Locale
-
-private val brazil = Locale("pt", "BR")
-private val monthNames = listOf(
-    "janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro",
-)
-
-fun YearMonth.label() = monthNames[monthValue - 1]
-fun plays(n: Int) = if (n == 1) "1 vez" else "${number(n.toLong())} vezes"
-private fun minutes(n: Long) = if (n == 1L) "1 minuto" else "${number(n)} minutos"
-private fun number(n: Long): String = NumberFormat.getIntegerInstance(brazil).format(n)
-private fun capital(s: String) = s.replaceFirstChar { it.titlecase(brazil) }
-
-private fun ListeningPeriod.toShare(name: String) = TopShare(
-    name, minutes(minutes), songs.take(5).map { CardRow(it.title, "${it.artist.ifBlank { "Artista desconhecido" }} · ${plays(it.plays)}", it.artworkPath) },
-    artists.take(5).map { CardRow(it.name, plays(it.plays), it.artworkPath) },
-)
-
-// ---- Mais ouvidas -------------------------------------------------------------------------------
-
-/** As mais ouvidas de cada mês e a entrada para a retrospectiva de cada ano. */
-@Composable
-fun TopSongsScreen(
-    years: List<ListeningYear>, onBack: () -> Unit, onPlay: (List<TopSong>, Int) -> Unit, onShare: (TopShare) -> Unit, onYear: (Int) -> Unit,
-) {
-    Column(Modifier.fillMaxSize()) {
-        ScreenBar("Mais ouvidas", onBack)
-        val months = years.flatMap { it.months.entries }
-        if (months.isEmpty()) {
-            EmptyState(
-                Icons.Rounded.BarChart, "Sua história começa agora",
-                "Ouça suas músicas: a partir de 30 segundos, cada uma entra na contagem do mês e na retrospectiva do ano.",
-            )
-            return
-        }
-        var chosen by rememberSaveable { mutableStateOf<String?>(null) }
-        val (month, period) = months.firstOrNull { it.key.toString() == chosen } ?: months.first()
-        Row(
-            Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            months.forEach { (m, _) ->
-                val year = if (m.year == LocalDate.now().year) "" else " ${m.year}"
-                FilterChip(m == month, { chosen = m.toString() }, { Text(capital(m.label()) + year) })
-            }
-        }
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-            item {
-                Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 8.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(minutes(period.minutes), style = MaterialTheme.typography.headlineSmall)
-                        Text(
-                            "${songCount(period.songs.size)} em ${if (period.days == 1) "1 dia" else "${period.days} dias"}",
-                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    IconButton({ onShare(period.toShare("${month.label()} de ${month.year}")) }) { Icon(Icons.Rounded.Share, "Compartilhar as mais ouvidas de ${month.label()}") }
-                    FilledIconButton({ onPlay(period.songs, 0) }) { Icon(Icons.Rounded.PlayArrow, "Tocar as mais ouvidas de ${month.label()}") }
-                }
-            }
-            itemsIndexed(period.songs.take(50)) { i, song ->
-                RankRow(i + 1, song.title, "${song.artist.ifBlank { "Artista desconhecido" }} · ${plays(song.plays)}", song.artworkPath) { onPlay(period.songs, i) }
-            }
-            if (period.artists.isNotEmpty()) {
-                item { Heading("Artistas mais ouvidos") }
-                itemsIndexed(period.artists.take(5)) { i, artist -> RankRow(i + 1, artist.name, plays(artist.plays), artist.artworkPath, isArtist = true) }
-            }
-            item { Heading("Retrospectiva") }
-            itemsIndexed(years) { _, y ->
-                RetrospectiveCard(y.year, Modifier.padding(horizontal = 20.dp, vertical = 5.dp)) { onYear(y.year) }
-            }
-        }
-    }
-}
 
 @Composable
-private fun Heading(text: String) =
-    Text(text, Modifier.padding(start = 20.dp, top = 22.dp, bottom = 8.dp), style = MaterialTheme.typography.titleLarge)
-
-@Composable
-private fun RankRow(
+internal fun RankRow(
     position: Int, title: String, detail: String, art: String?, isArtist: Boolean = false,
     primary: Color = MaterialTheme.colorScheme.onSurface, secondary: Color = MaterialTheme.colorScheme.onSurfaceVariant, onClick: (() -> Unit)? = null,
 ) {
@@ -196,31 +101,32 @@ fun RetrospectiveCard(year: Int, modifier: Modifier = Modifier, onClick: () -> U
 
 /** O ano contado em páginas: deslize ou toque nas laterais para avançar e voltar. */
 @Composable
-fun RetrospectiveScreen(data: ListeningYear, onClose: () -> Unit, onPlay: () -> Unit, onShare: (TopShare) -> Unit, onCreatePlaylist: () -> Unit) {
-    val year = data.total
-    val share = { onShare(year.toShare("${data.year}")) }
+fun RetrospectiveScreen(number: Int, history: ListeningHistory, onClose: () -> Unit, onPlay: () -> Unit, onShare: (TopShare) -> Unit, onCreatePlaylist: () -> Unit) {
+    val year = history[Span.YEAR, LocalDate.of(number, 1, 1)]
+    val months = (1..12).map { LocalDate.of(number, it, 1) }.associateWith { history[Span.MONTH, it] }
+    val share = { onShare(year.toShare("$number")) }
     val pages = buildList<@Composable () -> Unit> {
         add {
             Wordmark(30.sp, first = Color.White, second = SolidColor(Color.White))
-            Big("Seu ${data.year}\nem música")
+            Big("Seu $number\nem música")
             Body("Deslize para ver o que marcou o seu ano.")
         }
         add {
             Body("Você ouviu")
             Big(minutes(year.minutes))
-            Body("Foram ${songCount(year.songs.size)} diferentes, em ${if (year.days == 1) "1 dia" else "${year.days} dias"} com música.")
+            Body("Foram ${songCount(year.songs.size)} diferentes, em ${days(year.days)} com música.")
         }
         year.songs.firstOrNull()?.let { top ->
             add {
                 Body("A sua música do ano")
                 Artwork(top.artworkPath, top.title, Modifier.padding(vertical = 20.dp).size(220.dp), RoundedCornerShape(18.dp), iconSize = 72.dp)
                 Big(top.title)
-                Body("${top.artist.ifBlank { "Artista desconhecido" }} · ouvida ${plays(top.plays)}")
+                Body("${artistOrUnknown(top.artist)} · ouvida ${plays(top.plays)}")
             }
         }
         if (year.songs.size > 1) add {
             Title("Suas mais ouvidas")
-            year.songs.take(5).forEachIndexed { i, s -> WhiteRank(i + 1, s.title, "${s.artist.ifBlank { "Artista desconhecido" }} · ${plays(s.plays)}", s.artworkPath) }
+            year.songs.take(5).forEachIndexed { i, s -> WhiteRank(i + 1, s.title, "${artistOrUnknown(s.artist)} · ${plays(s.plays)}", s.artworkPath) }
         }
         year.artists.firstOrNull()?.let { top ->
             add {
@@ -231,13 +137,22 @@ fun RetrospectiveScreen(data: ListeningYear, onClose: () -> Unit, onPlay: () -> 
                 year.artists.drop(1).take(3).forEachIndexed { i, a -> WhiteRank(i + 2, a.name, plays(a.plays), a.artworkPath, isArtist = true) }
             }
         }
+        year.genres.firstOrNull()?.let { top ->
+            add {
+                Body("O seu gênero do ano")
+                Big(top.name)
+                Body("${plays(top.plays)}, ${minutes(top.listenedMs / 60_000)}")
+                Spacer(Modifier.height(24.dp))
+                if (year.genres.size > 1) GenreShares(year.genres, Color.White, Color.White.copy(alpha = 0.22f), Color.White)
+            }
+        }
         add {
             Title("Mês a mês")
-            data.bestMonth?.let { Body("${capital(it.label())} foi o seu mês mais musical.") }
-            MonthBars(data)
-            data.months.entries.sortedBy { it.key }.forEach { (m, p) ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
-                    Text(capital(m.label()), Modifier.width(100.dp), color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.bodyMedium)
+            year.best(Span.MONTH)?.let { (month, ms) -> Body("${capital(month.monthName)} foi o seu mês mais musical, com ${minutes(ms / 60_000)}.") }
+            MonthBars(months)
+            months.filterValues { it.plays > 0 }.forEach { (m, p) ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(capital(m.monthName), Modifier.width(100.dp), color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.bodyMedium)
                     Text(
                         p.songs.first().title, Modifier.weight(1f), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp),
@@ -246,7 +161,21 @@ fun RetrospectiveScreen(data: ListeningYear, onClose: () -> Unit, onPlay: () -> 
             }
         }
         add {
-            Big("Leve ${data.year} com você")
+            Title("Seus recordes")
+            year.best(null)?.let { (day, ms) -> Record("O dia mais musical", capital(day.label()), minutes(ms / 60_000)) }
+            year.best(Span.WEEK)?.let { (week, ms) -> Record("A semana mais musical", weekRange(week, week), minutes(ms / 60_000)) }
+            Record("A maior sequência", daysInRow(year.streak), "sempre com pelo menos uma música")
+        }
+        add {
+            val part = DayPart.entries[year.byDayPart.indices.maxBy { year.byDayPart[it] }]
+            Body("O seu horário da música")
+            Big(part.label)
+            Body("É ${part.hours} que você mais ouve.")
+            Spacer(Modifier.height(24.dp))
+            DayParts(year, Color.White, Color.White.copy(alpha = 0.22f), Color.White)
+        }
+        add {
+            Big("Leve $number com você")
             Body("Suas músicas mais ouvidas do ano, prontas para tocar de novo.")
             Spacer(Modifier.height(26.dp))
             Button(onPlay, Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(Color.White, Color(0xFF2A0A5E))) { Text("Tocar as mais ouvidas") }
@@ -310,18 +239,26 @@ private fun WhiteRank(position: Int, title: String, detail: String, art: String?
     RankRow(position, title, detail, art, isArtist, Color.White, Color.White.copy(alpha = 0.8f))
 
 @Composable
-private fun MonthBars(data: ListeningYear) {
-    val max = data.months.values.maxOf { it.listenedMs }.coerceAtLeast(1)
+private fun Record(name: String, value: String, detail: String) = Column(
+    Modifier.fillMaxWidth().padding(vertical = 6.dp).clip(RoundedCornerShape(16.dp)).background(Color.White.copy(alpha = 0.12f)).padding(18.dp),
+) {
+    val soft = Color.White.copy(alpha = 0.85f)
+    Text(name, color = soft, style = MaterialTheme.typography.bodyMedium)
+    Text(value, Modifier.padding(vertical = 2.dp), color = Color.White, style = MaterialTheme.typography.headlineSmall)
+    Text(detail, color = soft, style = MaterialTheme.typography.bodyMedium)
+}
+
+@Composable
+private fun MonthBars(months: Map<LocalDate, ListeningPeriod>) {
+    val max = months.values.maxOf { it.listenedMs }.coerceAtLeast(1)
     Row(Modifier.fillMaxWidth().padding(vertical = 20.dp).height(120.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
-        (1..12).forEach { m ->
-            val month = YearMonth.of(data.year, m)
-            val part = (data.months[month]?.listenedMs ?: 0) / max.toFloat()
+        months.forEach { (month, data) ->
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(
-                    Modifier.fillMaxWidth().height((part * 88).dp.coerceAtLeast(3.dp)).clip(RoundedCornerShape(4.dp))
-                        .background(if (month == data.bestMonth) Color.White else Color.White.copy(alpha = 0.4f)),
+                    Modifier.fillMaxWidth().height((data.listenedMs / max.toFloat() * 88).dp.coerceAtLeast(3.dp)).clip(RoundedCornerShape(4.dp))
+                        .background(if (data.listenedMs == max) Color.White else Color.White.copy(alpha = 0.4f)),
                 )
-                Text(monthNames[m - 1].take(1).uppercase(), Modifier.padding(top = 4.dp), color = Color.White, fontSize = 11.sp)
+                Text(month.monthName.take(1).uppercase(), Modifier.padding(top = 4.dp), color = Color.White, fontSize = 11.sp)
             }
         }
     }

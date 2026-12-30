@@ -43,7 +43,7 @@ import com.adrielmusic.app.ui.songCount
 fun SettingsScreen(
     settings: Settings, songTotal: Int, onlyCopies: Int, update: ((Settings) -> Settings) -> Unit,
     onPickFiles: () -> Unit, onScan: () -> Unit, onCheckFiles: () -> Unit, onClearLibrary: () -> Unit, onClearListening: () -> Unit,
-    onEqualizer: () -> Unit, onDuplicates: () -> Unit, onBackup: () -> Unit, onTv: () -> Unit,
+    onEqualizer: () -> Unit, onDuplicates: () -> Unit, onBackup: () -> Unit, onTv: () -> Unit, computersOn: Boolean, onComputer: () -> Unit,
     karaokes: Int, karaokeBytes: Long, onClearKaraokes: () -> Unit, onBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -56,7 +56,7 @@ fun SettingsScreen(
             Group("Aparência")
             Choice("Tema", ThemeMode.entries, settings.theme, { it.label }) { v -> update { it.copy(theme = v) } }
             Choice("Cor de destaque", Accent.entries, settings.accent, { it.label }) { v -> update { it.copy(accent = v) } }
-            Toggle("Efeitos visuais", "Luzes e equalizador animados no player", settings.visualEffects) { v -> update { it.copy(visualEffects = v) } }
+            Toggle("Efeitos visuais", "Luzes e equalizador animados no player, e o personagem em movimento", settings.visualEffects) { v -> update { it.copy(visualEffects = v) } }
 
             if (remember { PlayerWidget.canPin(context) }) Action("Colocar na tela inicial", "Widget com a capa e os controles da música") { PlayerWidget.pin(context) }
 
@@ -65,6 +65,7 @@ fun SettingsScreen(
                 update { it.copy(speed = v) }
             }
             Action("Equalizador", if (settings.equalizer) EqPreset.entries.firstOrNull { it.gains == settings.eqGains }?.label ?: "Personalizado" else "Desligado", onEqualizer)
+            Action("Ouvir no computador", if (computersOn) "Ligado" else "Toque suas músicas no Windows pelo Wi-Fi de casa", onComputer)
             Action("Ver na televisão", "Capa, letra e próximas músicas em tela cheia, com o som na televisão", onTv)
             Choice("Transição suave entre músicas", listOf(0, 2, 4, 6, 8, 12), settings.crossfade, { if (it == 0) "Desligada" else "$it s" }) { v -> update { it.copy(crossfade = v) } }
             Toggle("Volume equilibrado", "Abaixa as músicas gravadas muito altas, para todas tocarem parecido", settings.evenVolume) { v -> update { it.copy(evenVolume = v) } }
@@ -76,6 +77,7 @@ fun SettingsScreen(
             Group("Biblioteca")
             Action("Cópia de segurança", "Salve ou restaure playlists, favoritas, histórico e ajustes", onBackup)
             Toggle("Encontrar músicas novas sozinho", "Ao abrir o app, se a busca no celular já foi permitida", settings.autoScan) { v -> update { it.copy(autoScan = v) } }
+            Toggle("Descobrir o gênero pela internet", "Quando o arquivo não informa. Só o nome do artista é enviado, ao MusicBrainz", settings.findGenres) { v -> update { it.copy(findGenres = v) } }
             Action("Escolher arquivos", "Adicione uma ou várias músicas", onPickFiles)
             Action("Buscar no celular", "Traz todas as músicas, até as que você tinha removido. Gravações de voz ficam de fora", onScan)
             Action("Músicas repetidas", "Encontra cópias da mesma música para você escolher qual manter", onDuplicates)
@@ -84,14 +86,14 @@ fun SettingsScreen(
             if (songTotal > 0) {
                 Action("Esvaziar biblioteca", songCount(songTotal)) { confirmClear = true }
             }
-            Action("Apagar histórico de audições", "Zera as mais ouvidas, a retrospectiva e as conquistas") { confirmHistory = true }
+            Action("Apagar histórico de audições", "Zera as estatísticas, a retrospectiva e as conquistas") { confirmHistory = true }
 
             Group("Sobre")
             Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
                 Wordmark(24.sp)
                 Text("Suas músicas, sempre com você!", Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodyLarge)
                 Text(
-                    "Versão ${BuildConfig.VERSION_NAME}\nSuas músicas e playlists ficam somente neste aparelho e tocam sem internet. A internet é usada para pesquisar e baixar músicas, buscar letras e baixar o tradutor. A tradução é feita no aparelho pelo Google ML Kit, que envia ao Google dados técnicos de uso, sem a letra.\nA separação de voz do karaokê é feita no aparelho com o modelo Spleeter, da Deezer.\nFonte Montserrat, licença SIL OFL 1.1.",
+                    "Versão ${BuildConfig.VERSION_NAME}\nSuas músicas e playlists ficam somente neste aparelho e tocam sem internet. A internet é usada para pesquisar e baixar músicas, buscar letras e gêneros e baixar o tradutor. A tradução é feita no aparelho pelo Google ML Kit, que envia ao Google dados técnicos de uso, sem a letra.\nA separação de voz do karaokê é feita no aparelho com o modelo Spleeter, da Deezer.\nFonte Montserrat, licença SIL OFL 1.1.",
                     Modifier.padding(top = 10.dp), style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -106,7 +108,7 @@ fun SettingsScreen(
     }
     if (confirmHistory) {
         ConfirmDialog(
-            "Apagar o histórico?", "As mais ouvidas de cada mês, a retrospectiva, a sequência de dias e as conquistas recomeçam do zero. Suas músicas e playlists não mudam.",
+            "Apagar o histórico?", "As estatísticas de cada semana, mês e ano, a retrospectiva, a sequência de dias, as conquistas e o seu personagem recomeçam do zero. Suas músicas e playlists não mudam.",
             "Apagar", { confirmHistory = false }, onClearListening,
         )
     }

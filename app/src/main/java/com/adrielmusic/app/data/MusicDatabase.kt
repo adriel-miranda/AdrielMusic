@@ -35,6 +35,21 @@ interface MusicDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertSong(song: Song): Long
 
+    /** Quantas músicas ainda esperam o app descobrir o gênero. */
+    @Query("SELECT COUNT(*) FROM songs WHERE genreState < 2")
+    fun observeWithoutGenreCheck(): Flow<Int>
+
+    /** Não vale para as que receberam um gênero enquanto o app procurava. */
+    @Query("UPDATE songs SET genre = :genre, genreState = :state WHERE id IN (:ids) AND genreState < 3 AND genre = ''")
+    suspend fun foundGenre(ids: List<Long>, genre: String, state: Int)
+
+    @Query("UPDATE songs SET genre = :genre, genreState = 3 WHERE id IN (:ids)")
+    suspend fun chooseGenreOf(ids: List<Long>, genre: String)
+
+    /** Em partes, porque o banco limita quantos itens cabem em um pedido. */
+    @Transaction
+    suspend fun chooseGenre(ids: List<Long>, genre: String) = ids.chunked(500).forEach { chooseGenreOf(it, genre) }
+
     @Query("UPDATE songs SET uri = :uri WHERE id = :id")
     suspend fun updateUri(id: Long, uri: String)
 
@@ -97,6 +112,10 @@ interface MusicDao {
     @Query("DELETE FROM playlists WHERE id = :id")
     suspend fun deletePlaylist(id: Long)
 
+    /** As playlists que já têm todas as [count] músicas de [songIds]. */
+    @Query("SELECT playlistId FROM playlist_songs WHERE songId IN (:songIds) GROUP BY playlistId HAVING COUNT(*) = :count")
+    fun observePlaylistsWith(songIds: List<Long>, count: Int = songIds.size): Flow<List<Long>>
+
     @Query("SELECT songId FROM playlist_songs WHERE playlistId = :id ORDER BY position")
     suspend fun playlistSongIds(id: Long): List<Long>
 
@@ -132,10 +151,14 @@ interface MusicDao {
     suspend fun setTrim(id: Long, startMs: Long, endMs: Long, at: Long)
 
     /** Grava as músicas editadas; o histórico passa a mostrar os nomes novos. */
+    @Query("UPDATE songs SET genre = :genre, genreState = :state WHERE id = :id")
+    suspend fun setGenre(id: Long, genre: String, state: Int)
+
     @Transaction
     suspend fun saveEdits(songs: List<Song>, forgetLyrics: List<String>, at: Long) {
         songs.forEach {
             setInfo(it.id, it.title, it.artist, it.album, it.albumArtist, it.artworkPath, at)
+            setGenre(it.id, it.genre, it.genreState)
             setListenInfo(it.fileKey, it.title, it.artist, it.artworkPath)
         }
         forgetLyrics.forEach { deleteLyrics(it) }
@@ -308,7 +331,7 @@ data class Lyrics(
     companion object { const val RULE = 1 }
 }
 
-@Database(entities = [Song::class, Playlist::class, PlaylistSong::class, IgnoredFile::class, Listen::class, ListEntry::class, Lyrics::class, SongLoudness::class], version = 7)
+@Database(entities = [Song::class, Playlist::class, PlaylistSong::class, IgnoredFile::class, Listen::class, ListEntry::class, Lyrics::class, SongLoudness::class], version = 9)
 abstract class MusicDatabase : RoomDatabase() {
     abstract fun dao(): MusicDao
 }
@@ -369,4 +392,17 @@ val MIGRATION_6_7 = object : Migration(6, 7) {
         for (column in listOf("editedAt", "trimStartMs", "trimEndMs")) db.execSQL("ALTER TABLE songs ADD COLUMN $column INTEGER NOT NULL DEFAULT 0")
         db.execSQL("ALTER TABLE lyrics ADD COLUMN rule INTEGER NOT NULL DEFAULT 0")
     }
+}
+
+/** 2.9: gênero das músicas. */
+val MIGRATION_7_8 = object : Migration(7, 8) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE songs ADD COLUMN genre TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE songs ADD COLUMN genreState INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
+/** 2.9.0 → 2.9.1: procura de novo os gêneros que não achou, porque a busca errava com mais de um artista. */
+val MIGRATION_8_9 = object : Migration(8, 9) {
+    override fun migrate(db: SupportSQLiteDatabase) = db.execSQL("UPDATE songs SET genreState = 1 WHERE genreState = 2 AND genre = ''")
 }

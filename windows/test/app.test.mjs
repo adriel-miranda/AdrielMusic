@@ -1,0 +1,218 @@
+// Abre o programa inteiro, com um celular de mentira, e mede o som que sai.
+import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { after, before, test } from 'node:test'
+import { PORTS } from '../main/phone.js'
+import { PhoneDouble, song, wav } from './phone-double.mjs'
+
+const require = createRequire(import.meta.url)
+let electron = null
+try { electron = require('playwright')._electron } catch { /* sem o Playwright, só os outros testes rodam */ }
+const skip = !electron && 'precisa do Playwright'
+const root = join(import.meta.dirname, '..'), data = mkdtempSync(join(tmpdir(), 'adrielmusic-app-'))
+const wait = ms => new Promise(done => setTimeout(done, ms))
+const HOST = '127.0.0.4'
+let phone, app, page
+const problems = []
+
+async function open() {
+  app = await electron.launch({ executablePath: require('electron'), args: ['--no-sandbox', root], env: { ...process.env, ADRIELMUSIC_DATA: data, ADRIELMUSIC_NEIGHBOURS: HOST } })
+  // Um medidor na saída de som.
+  await app.context().addInitScript(() => {
+    const connect = AudioNode.prototype.connect
+    AudioNode.prototype.connect = function (to, ...rest) {
+      if (to instanceof AudioDestinationNode) { window.meter = new AnalyserNode(this.context, { fftSize: 16_384, smoothingTimeConstant: 0 }); connect.call(this, window.meter) }
+      return connect.call(this, to, ...rest)
+    }
+  })
+  page = await app.firstWindow()
+  page.on('pageerror', e => problems.push(e.stack))
+  page.on('console', m => { if (m.type() === 'error' && !/status of (404|502)/.test(m.text())) problems.push(m.text()) })
+  await page.reload()
+  await page.waitForSelector('.shell, .connect')
+}
+/** Volume de uma frequência na saída, de 0 a 1. */
+const level = hz => page.evaluate(hz => { const a = window.meter, f = new Float32Array(a.frequencyBinCount); a.getFloatFrequencyData(f); const k = Math.round(hz / a.context.sampleRate * a.fftSize); return 10 ** (Math.max(...f.slice(k - 3, k + 4)) / 20) / 0.21 }, hz)
+/** O volume mais baixo e o mais alto durante [ms]. */
+const loudness = ms => page.evaluate(async ms => { const a = window.meter, d = new Float32Array(4_096), all = []; for (const end = performance.now() + ms; performance.now() < end;) { a.getFloatTimeDomainData(d); all.push(Math.sqrt(d.reduce((t, v) => t + v * v, 0) / d.length)); await new Promise(r => setTimeout(r, 30)) } return [Math.min(...all), Math.max(...all)] }, ms)
+/** O silêncio mais comprido na saída durante [ms], em milésimos de segundo. */
+const silence = ms => page.evaluate(async ms => { const a = window.meter, d = new Float32Array(a.fftSize); let worst = 0; for (const end = performance.now() + ms; performance.now() < end;) { a.getFloatTimeDomainData(d); let run = 0; for (const v of d) { run = Math.abs(v) < 0.002 ? run + 1 : 0; worst = Math.max(worst, run) } await new Promise(r => setTimeout(r, 60)) } return worst / a.context.sampleRate * 1000 }, ms)
+const title = () => page.textContent('.bar-song .title')
+const seconds = async () => { const [m, s] = (await page.textContent('.bar .progress time')).split(':').map(Number); return m * 60 + s }
+const until = async (ready, why, ms = 8_000) => { const end = Date.now() + ms; while (!await ready()) { if (Date.now() > end) assert.fail(why); await wait(40) } }
+const play = name => page.click(`.song-main[aria-label^="Tocar ${name},"]`)
+const setting = async (section, option) => { await page.click('.top [aria-label="Configurações"]'); await page.click(`[role=group][aria-label="${section}"] .chip:text-is("${option}")`) }
+const songs = () => page.click('.nav:has-text("Biblioteca")')
+
+before(async () => {
+  if (skip) return
+  phone = new PhoneDouble({ songs: [
+    song(1, 'A curta', 'Lia', { trimStart: 1_000, trimEnd: 5_000 }), song(2, 'B segunda', 'Lia', { trimEnd: 6_000 }),
+    song(3, 'C cantada', 'Rui', { cover: 'artwork-a.jpg' }), song(4, 'D preparada', 'Rui', { karaoke: true }), song(5, 'E apagada', 'Rui'), song(6, 'F longa', 'Rui', { duration: 150_000 }),
+  ] })
+  Object.assign(phone.files, { 1: wav(40, { tone: 300 }), 2: wav(40, { tone: 500 }), 3: wav(40, { voice: 1_000 }), 4: wav(40, { voice: 1_000 }), '4-OFF': wav(40), 6: wav(150, { tone: 400 }) })
+  const synced = '[00:01.00]Primeiro verso\n[00:20.00]Verso do meio\n[00:30.00]Último verso'
+  phone.lyrics[3] = { synced, text: 'Primeiro verso' }; phone.lyrics[4] = { synced, text: 'Primeiro verso' }
+  await phone.start(PORTS[0], HOST)
+  await open()
+})
+after(async () => { await app?.close(); await phone?.stop(); rmSync(data, { recursive: true, force: true }) })
+
+test('conecta, mostra a biblioteca e toca', { skip }, async () => {
+  await page.fill('.code', '000000')
+  await page.waitForSelector('.problem')
+  await page.fill('.code', '123456')
+  await page.waitForSelector('.shell')
+  await songs()
+  assert.equal(await page.locator('.song').count(), 6)
+  await play('A curta')
+  await until(async () => await level(300) > 0.04, 'sem som')
+  assert.equal(await title(), 'A curta')
+  assert.ok(phone.posts.some(p => p.path === '/played/1'))
+})
+
+test('a próxima entra sozinha, sem silêncio, e a audição vai para o celular', { skip }, async () => {
+  await wait(400) // deixa sair do medidor o silêncio de antes do primeiro som
+  const quiet = await silence(5_000)
+  assert.equal(await title(), 'B segunda')
+  assert.ok(quiet < 60, `silêncio de ${quiet} ms na troca`)
+  assert.ok(await level(500) > 0.04 && await level(300) < 0.01)
+  await until(() => phone.posts.some(p => p.path === '/listen/1' && p.body.listenedMs > 3_000), 'audição não enviada')
+})
+
+test('transição suave: as duas tocam juntas', { skip }, async () => {
+  await setting('Transição suave entre músicas', '2 s')
+  await songs(); await play('A curta')
+  let both = false
+  await until(async () => { both ||= await level(300) > 0.02 && await level(500) > 0.02; return both }, 'não misturou')
+  await until(async () => await title() === 'B segunda' && await level(300) < 0.005, 'a primeira não saiu')
+  await setting('Transição suave entre músicas', 'Desligada')
+})
+
+test('pula para um ponto da música, e o que o arquivo não tem é avisado', { skip }, async () => {
+  await songs(); await play('C cantada')
+  await until(async () => await level(1_000) > 0.04, 'sem som')
+  const bar = await page.locator('.bar .progress .slider').boundingBox()
+  await page.mouse.click(bar.x + bar.width * 0.75, bar.y + bar.height / 2)
+  await until(async () => await seconds() >= 29, 'não pulou')
+  assert.ok(await seconds() <= 32)
+  await until(async () => await level(1_000) > 0.04, 'sem som depois de pular')
+  await play('E apagada')
+  await until(async () => await title() === 'F longa', 'não passou para a próxima')
+  assert.match(await page.textContent('.toasts'), /E apagada/)
+})
+
+test('karaokê: a voz sai na hora, e a preparada vem do celular no mesmo ponto', { skip }, async () => {
+  await play('C cantada')
+  await until(async () => await level(1_000) > 0.04, 'sem som')
+  const before = await level(1_000), side = await level(330)
+  await page.click('.bar [aria-label="Letra"]')
+  await page.waitForSelector('.verse.on:has-text("Primeiro verso")')
+  await page.click('.lyrics-actions .chip:has-text("Karaokê")')
+  await until(async () => await level(1_000) < before / 10, 'a voz não saiu')
+  assert.ok(await level(330) > side * 0.6, 'o instrumental também caiu')
+  await page.click('.karaoke [aria-expanded]'); await page.click('.voice-panel [role=radio]:has-text("Com a voz")')
+  await until(async () => await level(1_000) > before * 0.8, 'a voz não voltou')
+  await page.click('.karaoke [aria-expanded]'); await page.click('.voice-panel [role=radio]:has-text("Sem a voz")')
+  await page.keyboard.press('Escape'); await page.keyboard.press('Escape')
+  await play('D preparada')
+  await until(async () => await level(1_000) > 0.04 && await seconds() >= 2, 'sem som')
+  await page.click('.bar [aria-label="Letra"]'); await page.click('.lyrics-actions .chip:has-text("Karaokê")')
+  await until(async () => await level(1_000) < before / 20 && await level(330) > side * 0.8, 'não trocou para a versão sem voz')
+  assert.ok(phone.requests.some(r => r.url === '/song/4?voice=OFF'))
+  await page.keyboard.press('Escape')
+  assert.equal(await page.locator('.karaoke').count(), 0)
+  await until(async () => await level(1_000) > 0.04, 'a voz não voltou ao sair')
+  assert.ok(await seconds() >= 2 && await seconds() < 12)
+  await page.keyboard.press('Escape')
+})
+
+test('equalizador e volume', { skip }, async () => {
+  await play('F longa')
+  await until(async () => await level(400) > 0.04 && await level(600) > 0.04, 'sem som')
+  const [, loud] = await loudness(300)
+  await page.keyboard.press('Control+ArrowDown'); await page.keyboard.press('Control+ArrowDown')
+  await wait(500)
+  assert.ok((await loudness(300))[1] < loud * 0.85, 'o volume não mudou')
+  await page.click('.bar [aria-label="Tirar o som"]'); await wait(500)
+  assert.ok((await loudness(300))[1] < 0.001, 'não silenciou')
+  await page.click('.bar [aria-label="Ligar o som"]')
+})
+
+test('favorita e playlist vão para o celular', { skip }, async () => {
+  await page.hover('.song:has-text("F longa")')
+  await page.click('.song:has-text("F longa") .heart')
+  await until(() => phone.library.songs[5].favorite > 0, 'favorita não chegou')
+  await page.click('.song:has-text("B segunda")', { button: 'right' })
+  await page.click('.menu button:has-text("playlist")')
+  await page.fill('.new-playlist input', 'Viagem'); await page.keyboard.press('Enter')
+  await until(() => phone.library.playlists[0]?.songs[0] === 2, 'playlist não chegou')
+  await page.waitForSelector('.side-list :text("Viagem")')
+})
+
+test('gênero: escolher pelo menu e achar pela biblioteca e pela pesquisa', { skip }, async () => {
+  await page.click('.nav:has-text("Biblioteca")')
+  await page.click('.song [aria-label^="Opções de"]')
+  await page.click('.menu button:has-text("gênero")')
+  await page.click('.genre-chips .chip:text-is("Rap")')
+  await page.click('.window .button:has-text("Salvar")')
+  await until(() => phone.library.songs.some(s => s.genre === 'Rap'), 'gênero não chegou')
+  // A outra música da mesma artista, ainda sem gênero, acompanha.
+  await page.waitForSelector('text=“A curta” agora é Rap. Também em 1 música do mesmo artista')
+  assert.deepEqual(phone.library.songs.filter(s => s.genre === 'Rap').map(s => s.id), [1, 2])
+  const title = 'B segunda'
+  await page.click('.chip:has-text("Gêneros")')
+  await page.click('.card-main:has-text("Rap")')
+  await page.waitForSelector(`.song:has-text("${title}")`)
+  await page.fill('.search input', 'hip hop')
+  await page.waitForSelector(`.song:has-text("${title}")`)
+  assert.equal(await page.locator('.song').count(), 2)
+  await page.fill('.search input', '')
+  await page.click('.nav:has-text("Biblioteca")')
+  await page.click('.chip:text-is("Músicas")')
+})
+
+test('uma oscilação curta da rede não para a música', { skip }, async () => {
+  phone.speed = 200_000 // pouco mais rápido do que a música: não dá para guardar tudo adiantado
+  await play('F longa')
+  await until(async () => await seconds() >= 3, 'não tocou')
+  await phone.stop(); await phone.start(PORTS[1])
+  await wait(400)
+  const quiet = await silence(5_500)
+  assert.ok(quiet < 60, `parou por ${quiet} ms`)
+  assert.ok(await seconds() >= 8)
+})
+
+test('o celular some e volta: a música continua de onde parou', { skip }, async () => {
+  await phone.stop()
+  // Um trecho que ainda não tinha vindo; o que já veio continua tocando mesmo sem o celular.
+  const bar = await page.locator('.bar .progress .slider').boundingBox()
+  await page.mouse.click(bar.x + bar.width * 0.8, bar.y + bar.height / 2)
+  await page.waitForSelector('.toasts p:has-text("saiu do alcance")', { timeout: 20_000 })
+  await page.waitForSelector('.phone.offline')
+  const at = await seconds()
+  assert.ok(at >= 118 && at <= 122, `parou em ${at}`)
+  phone.speed = 0
+  await phone.start(PORTS[0], HOST)
+  await until(async () => await level(400) > 0.04, 'não voltou a tocar', 15_000)
+  assert.ok(await seconds() >= at - 1 && await seconds() <= at + 4, `voltou em ${await seconds()}, parou em ${at}`)
+})
+
+test('ao abrir de novo, a fila e o ponto continuam lá', { skip }, async () => {
+  await page.keyboard.press('Space')
+  await until(async () => (await loudness(100))[1] < 0.001, 'não pausou')
+  const at = await seconds()
+  await app.close()
+  await open()
+  assert.equal(await title(), 'F longa')
+  assert.equal(await seconds(), at)
+  assert.equal((await loudness(300))[1], 0)
+  await page.click('.resume')
+  await until(async () => await level(400) > 0.04, 'não continuou')
+  assert.ok(await seconds() >= at)
+})
+
+test('nenhum erro na tela', { skip }, () => assert.deepEqual(problems, []))

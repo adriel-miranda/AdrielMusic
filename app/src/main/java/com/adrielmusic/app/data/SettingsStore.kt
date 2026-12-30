@@ -28,6 +28,8 @@ data class Settings(
     val rememberQueue: Boolean = true,
     val autoScan: Boolean = true,
     val liveLyrics: Boolean = true,
+    /** Procurar pela internet o gênero que o arquivo não informa. */
+    val findGenres: Boolean = true,
     val translateLyrics: Boolean = false,
     /** Transição entre músicas, em segundos; 0 desliga. */
     val crossfade: Int = 0,
@@ -71,6 +73,7 @@ class SettingsStore(context: Context) {
             putBoolean("rememberQueue", s.rememberQueue)
             putBoolean("autoScan", s.autoScan)
             putBoolean("liveLyrics", s.liveLyrics)
+            putBoolean("findGenres", s.findGenres)
             putBoolean("translateLyrics", s.translateLyrics)
             putInt("crossfade", s.crossfade)
             putBoolean("evenVolume", s.evenVolume)
@@ -117,6 +120,7 @@ class SettingsStore(context: Context) {
             rememberQueue = prefs.getBoolean("rememberQueue", d.rememberQueue),
             autoScan = prefs.getBoolean("autoScan", d.autoScan),
             liveLyrics = prefs.getBoolean("liveLyrics", d.liveLyrics),
+            findGenres = prefs.getBoolean("findGenres", d.findGenres),
             translateLyrics = prefs.getBoolean("translateLyrics", d.translateLyrics),
             crossfade = prefs.getInt("crossfade", d.crossfade).coerceIn(0, 12),
             evenVolume = prefs.getBoolean("evenVolume", d.evenVolume),

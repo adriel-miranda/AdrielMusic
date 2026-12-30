@@ -16,6 +16,8 @@ import com.adrielmusic.app.data.Playlist
 import com.adrielmusic.app.data.Song
 import com.adrielmusic.app.data.SongSort
 import com.adrielmusic.app.data.guessFromFileName
+import com.adrielmusic.app.data.mainArtist
+import com.adrielmusic.app.data.songsWithArtist
 import com.adrielmusic.app.data.trackOrder
 import com.adrielmusic.app.ui.buildLibrary
 import com.adrielmusic.app.ui.formatTime
@@ -44,6 +46,21 @@ class LibraryTest {
 
     private fun song(title: String, artist: String = "", album: String = "", track: Int = 0, id: Long = 0) =
         Song(id = id, uri = "content://$title", fileKey = title, title = title, artist = artist, album = album, trackNumber = track)
+
+    @Test fun `artista junta as musicas dele sozinho e com outros`() {
+        val songs = listOf(
+            "Linkin Park", "linkin park", "Linkin Park feat. Jay-Z", "Jay-Z, Linkin Park", "Steve Aoki (ft. Linkin Park)", "Linkin Park & Kiiara",
+            "Linkin Parkway", "Tyler, The Creator", "Dead by Sunrise", "",
+        ).mapIndexed { i, artist -> song("m$i", artist) }
+        assertEquals((0..5).toList(), songsWithArtist(songs, "Linkin Park").map { songs.indexOf(it) })
+        assertEquals(listOf("m2", "m3"), songsWithArtist(songs, "JAY-Z").map { it.title })
+        assertEquals(listOf("m9"), songsWithArtist(songs, "").map { it.title })
+
+        val exists = { name: String -> songs.any { it.artist.equals(name, ignoreCase = true) } }
+        assertEquals("Linkin Park", mainArtist("Linkin Park feat. Jay-Z", exists))
+        // Sem músicas só dele, ou quando a vírgula faz parte do nome, fica como está.
+        for (name in listOf("Jay-Z, Linkin Park", "Tyler, The Creator", "Linkin Park & Kiiara", "Linkin Park", "")) assertEquals(name, mainArtist(name, exists))
+    }
 
     @Test fun `mesmo arquivo nao entra duas vezes`() = runBlocking {
         dao.insertSong(song("a"))
@@ -111,8 +128,9 @@ class LibraryTest {
             old.execSQL("INSERT INTO playlist_songs VALUES (3,7,0)")
             old.version = 1
         }
-        val new = Room.databaseBuilder(context, MusicDatabase::class.java, "antigo.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, com.adrielmusic.app.data.MIGRATION_6_7).build()
+        val new = Room.databaseBuilder(context, MusicDatabase::class.java, "antigo.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, com.adrielmusic.app.data.MIGRATION_6_7, com.adrielmusic.app.data.MIGRATION_7_8, com.adrielmusic.app.data.MIGRATION_8_9).build()
         assertEquals(true, new.dao().allSongs().single().isFavorite)
+        assertEquals("" to com.adrielmusic.app.data.GenreState.NEW, new.dao().allSongs().single().let { it.genre to it.genreState })
         assertEquals("Treino" to 1, new.dao().observePlaylists().first().single().let { it.name to it.songCount })
         assertEquals(listOf(7L), new.dao().playlistSongIds(3))
         assertEquals(emptyList<String>(), new.dao().ignoredKeys())

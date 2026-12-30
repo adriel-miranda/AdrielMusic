@@ -1,5 +1,6 @@
 package com.adrielmusic.app.ui
 
+import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.Edit
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAddCheck
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.CloudDownload
@@ -95,9 +97,9 @@ fun Sheet(onDismiss: () -> Unit, content: @Composable () -> Unit) {
 }
 
 @Composable
-fun SheetAction(icon: ImageVector, text: String, detail: String? = null, onClick: () -> Unit) {
+fun SheetAction(icon: ImageVector, text: String, detail: String? = null, enabled: Boolean = true, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 24.dp, vertical = 14.dp),
+        Modifier.fillMaxWidth().clickable(enabled, onClick = onClick).padding(horizontal = 24.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
@@ -118,7 +120,7 @@ data class MenuTarget(val song: Song, val playlist: PlaylistContext? = null, val
 fun SongMenu(
     target: MenuTarget, vm: MusicViewModel, onDismiss: () -> Unit, onAddToPlaylist: (Song) -> Unit,
     onOpenArtist: (Song) -> Unit, onOpenAlbum: (Song) -> Unit, onRemove: (Song) -> Unit,
-    onShare: (Song) -> Unit, onSleep: () -> Unit, onEqualizer: () -> Unit, onEdit: (Song) -> Unit, onTrim: (Song) -> Unit, onTv: () -> Unit,
+    onShare: (Song) -> Unit, onSleep: () -> Unit, onEqualizer: () -> Unit, onEdit: (Song) -> Unit, onGenre: (Song) -> Unit, onTrim: (Song) -> Unit, onTv: () -> Unit,
 ) {
     val song = target.song
     fun action(block: () -> Unit): () -> Unit = { onDismiss(); block() }
@@ -154,6 +156,7 @@ fun SongMenu(
             )
         }
         SheetAction(Icons.Rounded.Edit, "Editar informações", onClick = action { onEdit(song) })
+        SheetAction(Icons.Rounded.Category, "Gênero", song.genre.ifEmpty { "Escolher" }, onClick = action { onGenre(song) })
         SheetAction(Icons.Rounded.ContentCut, "Cortar música", if (song.isTrimmed) "Tocando só um trecho" else null, onClick = action { onTrim(song) })
         val (karaoke, karaokeDetail) = vm.karaoke.describe(song)
         SheetAction(Icons.Rounded.Mic, karaoke, karaokeDetail, onClick = action { vm.karaoke.act(song, vm::say) })
@@ -165,11 +168,21 @@ fun SongMenu(
 
 @Composable
 fun AddToPlaylistSheet(
-    playlists: List<PlaylistSummary>, onDismiss: () -> Unit, onCreate: () -> Unit, onPick: (PlaylistSummary) -> Unit,
+    playlists: List<PlaylistSummary>, /** As que já têm a música; nulo enquanto confere. */ inside: Set<Long>?, onDismiss: () -> Unit, onCreate: () -> Unit, onPick: (PlaylistSummary) -> Unit,
 ) = Sheet(onDismiss) {
-    Text("Adicionar à playlist", Modifier.padding(start = 24.dp, bottom = 8.dp), style = MaterialTheme.typography.titleLarge)
+    val already = playlists.filter { it.id in inside.orEmpty() }
+    Text("Adicionar à playlist", Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.titleLarge)
+    if (already.isNotEmpty()) {
+        Text(
+            "Já está em " + already.map { "“${it.name}”" }.let { if (it.size == 1) it[0] else it.dropLast(1).joinToString(", ") + " e " + it.last() } + ".",
+            Modifier.padding(start = 24.dp, end = 24.dp, top = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary,
+        )
+    }
     SheetAction(Icons.Rounded.Add, "Nova playlist", onClick = onCreate)
-    playlists.forEach { SheetAction(Icons.AutoMirrored.Rounded.QueueMusic, it.name, songCount(it.songCount)) { onPick(it) } }
+    if (inside != null) playlists.forEach {
+        if (it.id in inside) SheetAction(Icons.Rounded.CheckCircle, it.name, "Já está nesta playlist · ${songCount(it.songCount)}", enabled = false) {}
+        else SheetAction(Icons.AutoMirrored.Rounded.QueueMusic, it.name, songCount(it.songCount)) { onPick(it) }
+    }
 }
 
 @Composable

@@ -103,7 +103,8 @@ import androidx.compose.ui.unit.sp
 import com.adrielmusic.app.data.Album
 import com.adrielmusic.app.data.Artist
 import com.adrielmusic.app.data.ListEntry
-import com.adrielmusic.app.data.ListeningYear
+import com.adrielmusic.app.data.ListeningHistory
+import com.adrielmusic.app.data.Span
 import com.adrielmusic.app.data.PlaylistSummary
 import com.adrielmusic.app.data.Song
 import com.adrielmusic.app.data.TopSong
@@ -117,12 +118,14 @@ import com.adrielmusic.app.ui.SongRow
 import com.adrielmusic.app.ui.Wordmark
 import com.adrielmusic.app.ui.albumKeyOrTitle
 import com.adrielmusic.app.ui.searchable
+import com.adrielmusic.app.data.Genre
+import com.adrielmusic.app.data.genreWords
+import androidx.compose.material.icons.rounded.Category
 import com.adrielmusic.app.ui.formatTime
 import com.adrielmusic.app.ui.songCount
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 import java.time.LocalDate
-import java.time.YearMonth
 
 /** O que uma lista de músicas precisa saber e poder fazer. */
 class SongActions(
@@ -150,8 +153,8 @@ private fun SongItem(
 
 @Composable
 fun HomeScreen(
-    library: Library, playlists: List<PlaylistSummary>, listening: List<ListeningYear>?, goals: Goals?, monthGoal: Int, onGoals: () -> Unit, actions: SongActions,
-    onScan: () -> Unit, onPickFiles: () -> Unit, onImport: () -> Unit, onTopSongs: () -> Unit, onYear: (Int) -> Unit, onPlayTop: (List<TopSong>, Int) -> Unit,
+    library: Library, playlists: List<PlaylistSummary>, listening: ListeningHistory?, goals: Goals?, monthGoal: Int, onGoals: () -> Unit, actions: SongActions,
+    onScan: () -> Unit, onPickFiles: () -> Unit, onImport: () -> Unit, onStats: () -> Unit, onTopSongs: (LocalDate) -> Unit, onYear: (Int) -> Unit, onPlayTop: (List<TopSong>, Int) -> Unit,
     onSearch: () -> Unit, onSettings: () -> Unit, onResume: () -> Unit, onFavorites: () -> Unit, onLibrary: (LibraryFilter) -> Unit,
     onPlaylists: () -> Unit, onPlaylist: (Long) -> Unit, onArtist: (Artist) -> Unit, onAlbum: (Album) -> Unit,
 ) {
@@ -189,13 +192,14 @@ fun HomeScreen(
             // Em dezembro e janeiro, a retrospectiva do ano ganha destaque.
             val today = LocalDate.now()
             val retrospective = when (today.monthValue) { 12 -> today.year; 1 -> today.year - 1; else -> null }
-            if (listening?.any { it.year == retrospective } == true) {
-                item { RetrospectiveCard(retrospective!!, Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp)) { onYear(retrospective) } }
+            if (listening != null && retrospective != null && listening[Span.YEAR, LocalDate.of(retrospective, 1, 1)].plays > 0) {
+                item { RetrospectiveCard(retrospective, Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp)) { onYear(retrospective) } }
             }
             if (listening != null) {
-                val month = YearMonth.from(today)
-                val top = listening.firstNotNullOfOrNull { it.months[month] }?.songs?.take(10).orEmpty()
-                item { SectionTitle("Mais ouvidas de ${month.label()}", onTopSongs) }
+                val month = Span.MONTH.start(today)
+                val top = listening[Span.MONTH, month].songs.take(10)
+                item { WeekCard(listening, Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp), onStats) }
+                item { SectionTitle("Mais ouvidas de ${month.monthName}") { onTopSongs(month) } }
                 item {
                     if (top.isEmpty()) {
                         Text(
@@ -354,14 +358,14 @@ private fun Cover(
 // ---- Biblioteca ---------------------------------------------------------------------------------
 
 enum class LibraryFilter(val label: String) {
-    SONGS("Músicas"), PLAYLISTS("Playlists"), ARTISTS("Artistas"), ALBUMS("Álbuns"), FAVORITES("Favoritas"), RECENT("Recentes")
+    SONGS("Músicas"), PLAYLISTS("Playlists"), ARTISTS("Artistas"), ALBUMS("Álbuns"), GENRES("Gêneros"), FAVORITES("Favoritas"), RECENT("Recentes")
 }
 
 @Composable
 fun LibraryScreen(
     library: Library, playlists: List<PlaylistSummary>, filter: LibraryFilter, sort: SongSort, actions: SongActions,
     onFilter: (LibraryFilter) -> Unit, onSort: (SongSort) -> Unit, onScan: () -> Unit, onPickFiles: () -> Unit, onImport: () -> Unit,
-    onSearch: () -> Unit, onCreatePlaylist: () -> Unit, onPlaylist: (Long) -> Unit, onArtist: (Artist) -> Unit, onAlbum: (Album) -> Unit,
+    onSearch: () -> Unit, onCreatePlaylist: () -> Unit, onPlaylist: (Long) -> Unit, onArtist: (Artist) -> Unit, onAlbum: (Album) -> Unit, onGenre: (Genre) -> Unit,
 ) {
     Column(Modifier.fillMaxSize()) {
         ScreenBar("Biblioteca") {
@@ -392,6 +396,9 @@ fun LibraryScreen(
             }
             LibraryFilter.ALBUMS -> CoverGrid(library.albums, { it.key }) {
                 Cover(it.artworkPath, it.name, it.displayName, if (it.key.isEmpty()) songCount(it.songs.size) else it.displayArtist) { onAlbum(it) }
+            }
+            LibraryFilter.GENRES -> CoverGrid(library.genres, { it.name }) {
+                Cover(it.artworkPath, it.displayName, it.displayName, songCount(it.songs.size), icon = Icons.Rounded.Category) { onGenre(it) }
             }
         }
     }
@@ -529,7 +536,7 @@ fun DetailScreen(
     }
     Column(Modifier.fillMaxSize()) {
         ScreenBar("", onBack) {
-            if (onAddSongs != null) IconButton(onAddSongs) { Icon(Icons.Rounded.Add, "Adicionar músicas à playlist") }
+            if (onAddSongs != null) IconButton(onAddSongs) { Icon(Icons.Rounded.Add, "Adicionar músicas") }
             if (menuItems.isNotEmpty()) {
                 Box {
                     IconButton({ menuOpen = true }) { Icon(Icons.Rounded.MoreVert, "Opções") }
@@ -673,7 +680,7 @@ fun PickSongsScreen(playlistName: String, songs: List<Song>, already: Set<Long>,
     var picked by rememberSaveable { mutableStateOf(listOf<Long>()) }
     val words = query.searchable().split(' ').filter { it.isNotBlank() }
     val visible = remember(songs, already, query) {
-        songs.filter { s -> s.id !in already && "${s.title} ${s.artist} ${s.album}".searchable().let { t -> words.all { it in t } } }
+        songs.filter { s -> s.id !in already && "${s.title} ${s.artist} ${s.album} ${genreWords(s.genre)}".searchable().let { t -> words.all { it in t } } }
     }
     Column(Modifier.fillMaxSize().imePadding()) {
         ScreenBar("Adicionar músicas", onBack)
@@ -727,11 +734,11 @@ private fun SearchField(query: String, onChange: (String) -> Unit, hint: String,
 
 // ---- Pesquisa -----------------------------------------------------------------------------------
 
-private enum class SearchFilter(val label: String) { ALL("Tudo"), SONGS("Músicas"), ARTISTS("Artistas"), ALBUMS("Álbuns") }
+private enum class SearchFilter(val label: String) { ALL("Tudo"), SONGS("Músicas"), ARTISTS("Artistas"), ALBUMS("Álbuns"), GENRES("Gêneros") }
 
 @Composable
 fun SearchScreen(
-    library: Library, actions: SongActions, onBack: () -> Unit, onArtist: (Artist) -> Unit, onAlbum: (Album) -> Unit,
+    library: Library, actions: SongActions, onBack: () -> Unit, onArtist: (Artist) -> Unit, onAlbum: (Album) -> Unit, onGenre: (Genre) -> Unit,
     onOnline: (String) -> Unit, onWeb: (String) -> Unit, onSpotify: (String) -> Unit,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
@@ -739,25 +746,27 @@ fun SearchScreen(
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { if (query.isEmpty()) focus.requestFocus() }
 
-    val index = remember(library.songs) { library.songs.map { it to "${it.title} ${it.artist} ${it.album}".searchable() } }
+    val index = remember(library.songs) { library.songs.map { it to "${it.title} ${it.artist} ${it.album} ${genreWords(it.genre)}".searchable() } }
     val words = query.searchable().split(' ').filter { it.isNotBlank() }
     fun matches(text: String) = words.all { it in text }
     val songs = remember(index, query) { if (words.isEmpty()) emptyList() else index.filter { matches(it.second) }.map { it.first } }
     val artists = remember(library.artists, query) { if (words.isEmpty()) emptyList() else library.artists.filter { matches(it.name.searchable()) } }
     val albums = remember(library.albums, query) { if (words.isEmpty()) emptyList() else library.albums.filter { matches("${it.name} ${it.artist}".searchable()) } }
+    val genres = remember(library.genres, query) { if (words.isEmpty()) emptyList() else library.genres.filter { it.name.isNotEmpty() && matches(genreWords(it.name).searchable()) } }
+    val showGenres = filter == SearchFilter.ALL || filter == SearchFilter.GENRES
     val showArtists = filter == SearchFilter.ALL || filter == SearchFilter.ARTISTS
     val showAlbums = filter == SearchFilter.ALL || filter == SearchFilter.ALBUMS
     val showSongs = filter == SearchFilter.ALL || filter == SearchFilter.SONGS
 
     Column(Modifier.fillMaxSize().imePadding()) {
         ScreenBar("Pesquisar", onBack)
-        SearchField(query, { query = it }, "Música, artista ou álbum", Modifier.focusRequester(focus))
+        SearchField(query, { query = it }, "Música, artista, álbum ou gênero", Modifier.focusRequester(focus))
         Row(
             Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) { SearchFilter.entries.forEach { FilterChip(it == filter, { filter = it }, { Text(it.label) }) } }
 
-        val nothing = (!showSongs || songs.isEmpty()) && (!showArtists || artists.isEmpty()) && (!showAlbums || albums.isEmpty())
+        val nothing = (!showSongs || songs.isEmpty()) && (!showArtists || artists.isEmpty()) && (!showAlbums || albums.isEmpty()) && (!showGenres || genres.isEmpty())
         when {
             words.isEmpty() -> Column {
                 Text(
@@ -774,6 +783,12 @@ fun SearchScreen(
                 InternetOptions(query.trim(), onOnline, onWeb, onSpotify)
             }
             else -> LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
+                if (showGenres && genres.isNotEmpty()) {
+                    item { SectionTitle("Gêneros") }
+                    items(genres, key = { "ge" + it.name }) {
+                        PlaylistRow(it.artworkPath, it.name, songCount(it.songs.size), Icons.Rounded.Category) { onGenre(it) }
+                    }
+                }
                 if (showArtists && artists.isNotEmpty()) {
                     item { SectionTitle("Artistas") }
                     items(artists, key = { "ar" + it.name.lowercase() }) {

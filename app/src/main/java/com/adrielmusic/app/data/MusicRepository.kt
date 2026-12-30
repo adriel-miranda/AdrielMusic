@@ -263,12 +263,14 @@ class MusicRepository(
             require(duration != null && duration > 0) { "Arquivo sem áudio" }
             val guess = guessFromFileName(fileName)
             val title = tag(MediaMetadataRetriever.METADATA_KEY_TITLE)
+            val genre = genreFromTag(tag(MediaMetadataRetriever.METADATA_KEY_GENRE))
             return Song(
                 uri = "", fileKey = "",
                 title = title.ifBlank { guess.second },
                 artist = tag(MediaMetadataRetriever.METADATA_KEY_ARTIST)
                     .ifBlank { if (title.isBlank()) guess.first else "" },
                 album = tag(MediaMetadataRetriever.METADATA_KEY_ALBUM),
+                genre = genre, genreState = if (genre.isEmpty()) GenreState.SEARCH else GenreState.AUTO,
                 albumArtist = tag(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST),
                 trackNumber = trackOrder(
                     tag(MediaMetadataRetriever.METADATA_KEY_DISC_NUMBER),
@@ -277,6 +279,19 @@ class MusicRepository(
                 durationMs = duration,
                 artworkPath = runCatching { r.embeddedPicture?.let(::saveArtwork) }.getOrNull(),
             )
+        } finally {
+            r.release()
+        }
+    }
+
+    /** O gênero gravado no arquivo de uma música que já está na biblioteca; vazio se ele não informa. */
+    fun readGenre(song: Song): String {
+        val r = MediaMetadataRetriever()
+        return try {
+            r.setDataSource(context, song.uri.toUri())
+            genreFromTag(r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_GENRE).orEmpty())
+        } catch (_: Exception) {
+            ""
         } finally {
             r.release()
         }
@@ -375,7 +390,9 @@ class MusicRepository(
             edit.removeCover -> null
             else -> song.artworkPath
         }
-        val changed = song.edited(edit.title, edit.artist, edit.album, dao.allSongs()).copy(artworkPath = cover)
+        val library = dao.allSongs()
+        val changed = song.edited(edit.title, edit.artist, edit.album, library).copy(artworkPath = cover)
+            .withGenre(typedGenre(edit.genre, library.map { it.genre }.filter { it.isNotEmpty() }), song)
         val coverChanged = cover != song.artworkPath
         val all = listOf(changed) + others.map {
             it.copy(album = changed.album, albumArtist = changed.albumArtist.ifBlank { changed.artist }, artworkPath = if (coverChanged) cover else it.artworkPath)
@@ -455,7 +472,7 @@ class MusicRepository(
 }
 
 /** O que o usuário escreveu na tela de edição. */
-data class SongEdit(val title: String, val artist: String, val album: String, val newCover: Uri?, val removeCover: Boolean)
+data class SongEdit(val title: String, val artist: String, val album: String, val newCover: Uri?, val removeCover: Boolean, val genre: String)
 
 /** A música com os textos novos, no mesmo grupo do álbum que já existir com esse nome. */
 internal fun Song.edited(title: String, artist: String, album: String, library: List<Song>): Song {
@@ -468,6 +485,13 @@ internal fun Song.edited(title: String, artist: String, album: String, library: 
             ?.let { it.albumArtist.ifBlank { it.artist } }.orEmpty()
     }
     return copy(title = title.trim().ifBlank { this.title }, artist = newArtist, album = newAlbum, albumArtist = owner)
+}
+
+/** Outro gênero é escolha da pessoa. Se só o artista mudou, o que o app achou antes é conferido de novo. */
+internal fun Song.withGenre(genre: String, before: Song): Song = when {
+    genre != before.genre -> copy(genre = genre, genreState = GenreState.CHOSEN)
+    genreState != GenreState.CHOSEN && !artist.equals(before.artist, ignoreCase = true) -> copy(genre = "", genreState = GenreState.NEW)
+    else -> this
 }
 
 private fun Song.insideApp(dir: File): File? =

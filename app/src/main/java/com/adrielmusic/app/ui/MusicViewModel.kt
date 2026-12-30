@@ -1,5 +1,9 @@
 package com.adrielmusic.app.ui
 
+import kotlinx.coroutines.flow.drop
+import com.adrielmusic.app.data.AVATAR_STAGES
+import com.adrielmusic.app.data.Genre
+import com.adrielmusic.app.data.GenreState
 import kotlinx.coroutines.flow.onEach
 import com.adrielmusic.app.playback.RingtoneMaker
 import com.adrielmusic.app.data.SongEdit
@@ -8,11 +12,8 @@ import com.adrielmusic.app.data.goals
 import com.adrielmusic.app.data.Goals
 import com.adrielmusic.app.data.BackupException
 import androidx.annotation.RequiresApi
-import com.adrielmusic.app.data.parseLrc
 import com.adrielmusic.app.online.LyricsTranslation
-import com.adrielmusic.app.online.LyricsTranslator
-import com.adrielmusic.app.online.packed
-import com.adrielmusic.app.online.unpackVerses
+import com.adrielmusic.app.pc.ComputerService
 import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
@@ -22,7 +23,7 @@ import com.adrielmusic.app.data.Album
 import com.adrielmusic.app.data.Artist
 import com.adrielmusic.app.data.ImportResult
 import com.adrielmusic.app.data.ListEntry
-import com.adrielmusic.app.data.ListeningYear
+import com.adrielmusic.app.data.ListeningHistory
 import com.adrielmusic.app.data.Lyrics
 import com.adrielmusic.app.data.Playlist
 import com.adrielmusic.app.data.Settings
@@ -31,13 +32,13 @@ import com.adrielmusic.app.data.SongList
 import com.adrielmusic.app.data.SongSort
 import com.adrielmusic.app.data.TopSong
 import com.adrielmusic.app.data.albumKey
-import com.adrielmusic.app.data.listeningYears
+import com.adrielmusic.app.data.listeningHistory
+import com.adrielmusic.app.data.pickGenre
 import com.adrielmusic.app.online.DownloadRequest
 import com.adrielmusic.app.online.OnlineSearch
 import com.adrielmusic.app.playback.PlayerConnection
 import com.adrielmusic.app.online.Spotify
 import com.adrielmusic.app.online.SpotifyException
-import com.adrielmusic.app.online.LyricsSearch
 import com.adrielmusic.app.online.OnlineTrack
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -70,6 +71,8 @@ data class Library(
     val recentlyAdded: List<Song> = emptyList(),
     /** Álbuns ouvidos por último, para os atalhos do início. */
     val recentAlbums: List<Album> = emptyList(),
+    /** Do que tem mais músicas ao que tem menos; as músicas sem gênero ficam no fim. */
+    val genres: List<Genre> = emptyList(),
     val byId: Map<Long, Song> = emptyMap(),
     val loaded: Boolean = false,
 )
@@ -104,6 +107,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         .map { all -> all.groupBy { it.playlistId } }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
     init {
+        classifySongs()
         // Sempre que a biblioteca muda, as listas incompletas são conferidas de novo.
         viewModelScope.launch {
             library.filter { it.loaded }.map { lib -> lib.songs.mapTo(HashSet()) { Triple(it.id, it.title, it.artist) } }
@@ -116,6 +120,23 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                         say((if (total == 1) "1 música da lista entrou" else "$total músicas da lista entraram") + if (where != null) " em “$where”." else " nas playlists.")
                     }
                 }
+        }
+    }
+
+    /** Dá um gênero a cada música que entra na biblioteca. */
+    private fun classifySongs() {
+        app.genres.watch(app.scope)
+        viewModelScope.launch {
+            settings.map { it.findGenres }.distinctUntilChanged().drop(1).collect { if (it) app.genres.run() }
+        }
+        viewModelScope.launch {
+            app.genres.results.collect { (found, unknown, waiting) ->
+                say(
+                    (if (found == 0) "" else "Gênero definido em ${songCount(found)}. ") +
+                        (if (unknown == 0) "" else "${songCount(unknown)} sem gênero: escolha em Biblioteca, Gêneros. ") +
+                        if (waiting == 0) "" else "O app continua procurando para ${songCount(waiting)}.",
+                )
+            }
         }
     }
 
@@ -160,58 +181,14 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         online.togglePreview(OnlineTrack(url, entry.title, entry.artist, "", entry.durationMs, null, ""), ::say)
     }
 
-    /** Músicas sem letra no acervo, para não perguntar de novo a cada vez que tocam. */
-    private val withoutLyrics = HashSet<String>()
-
-    /** Letra guardada ou, na primeira vez, procurada na internet. Falha quando não há conexão. */
-    suspend fun lyrics(song: Song): Result<Lyrics?> {
-        val saved = repository.dao.lyrics(song.fileKey)
-        // Quem já ajustou o tempo à mão fica com a letra que tem.
-        if (saved?.synced != null && (saved.rule >= Lyrics.RULE || saved.offsetMs != 0L)) return Result.success(saved)
-        if (saved == null && song.fileKey in withoutLyrics) return Result.success(null)
-        return try {
-            val parts = song.title.split(" - ", limit = 2)
-            val (artist, title) = if (song.artist.isBlank() && parts.size == 2) parts[0] to parts[1] else song.artist to song.title
-            val found = if (artist.isBlank()) null else LyricsSearch.find(title, artist, song.durationMs)
-            val lyrics = when {
-                found == null || (found.synced == null && !saved?.synced.isNullOrEmpty()) -> saved?.copy(synced = saved.synced.orEmpty(), rule = Lyrics.RULE)
-                // A tradução é por verso e continua valendo se os versos forem os mesmos.
-                else -> Lyrics(song.fileKey, found.text, found.synced.orEmpty(), rule = Lyrics.RULE)
-                    .let { new -> if (saved != null && new.verseTexts() == saved.verseTexts()) new.copy(translation = saved.translation) else new }
-            }
-            if (lyrics != null) repository.dao.saveLyrics(lyrics) else withoutLyrics += song.fileKey
-            Result.success(lyrics)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            if (saved != null) Result.success(saved) else Result.failure(e)
-        }
-    }
+    suspend fun lyrics(song: Song): Result<Lyrics?> = app.lyrics.of(song)
 
     fun savedLyrics(song: Song): Flow<Lyrics?> = repository.dao.observeLyrics(song.fileKey)
 
     /** Nome da televisão em uso. */
     val tvName = MutableStateFlow<String?>(null)
 
-    private fun Lyrics.verseTexts() = parseLrc(synced.orEmpty()).map { it.text }.ifEmpty { text.lines() }
-
-    private val translator = LyricsTranslator(app)
-
-    /** Tradução guardada ou feita agora no aparelho. */
-    suspend fun translateLyrics(song: Song, lyrics: Lyrics, allowDownload: Boolean): LyricsTranslation {
-        lyrics.translation?.let { return LyricsTranslation.Ready(unpackVerses(it)) }
-        return try {
-            // Pela letra com tempo, quando existe: é ela que aparece na tela.
-            val verses = parseLrc(lyrics.synced.orEmpty()).joinToString("\n") { it.text }.ifBlank { lyrics.text }
-            translator.translate(verses, allowDownload).also {
-                if (it is LyricsTranslation.Ready) repository.dao.saveTranslation(song.fileKey, it.verses.packed())
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            LyricsTranslation.Failed
-        }
-    }
+    suspend fun translateLyrics(song: Song, lyrics: Lyrics, allowDownload: Boolean): LyricsTranslation = app.lyrics.translate(song, lyrics, allowDownload)
 
     /** Fica só a cópia escolhida, que herda playlists, favorito e audições das outras. */
     fun keepOnly(keep: Song, copies: List<Song>) {
@@ -226,6 +203,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     val sleepTimer get() = app.sleepTimer
     val karaoke get() = app.karaoke
+    val computers get() = app.computers
+
+    fun listenOnComputer(on: Boolean) {
+        app.computers.setEnabled(on)
+        ComputerService.update(app, on)
+    }
 
     fun setLyricsOffset(song: Song, offsetMs: Long) {
         viewModelScope.launch { repository.dao.setLyricsOffset(song.fileKey, offsetMs) }
@@ -236,6 +219,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun playlistSongs(id: Long): Flow<List<Song>> = repository.dao.observePlaylistSongs(id)
+    fun playlistsWith(songs: List<Song>): Flow<Set<Long>> = repository.dao.observePlaylistsWith(songs.map { it.id }).map { it.toSet() }
 
     fun say(text: String) {
         messageChannel.trySend(text)
@@ -277,6 +261,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             if (recordings > 0) say(if (recordings == 1) "1 gravação de voz saiu da biblioteca." else "$recordings gravações de voz saíram da biblioteca.")
             val added = repository.sync(addNew = settings.value.autoScan)
             if (added > 0) say(if (added == 1) "1 música nova encontrada no celular." else "$added músicas novas encontradas no celular.")
+            // As que ficaram esperando por falta de internet.
+            app.genres.run()
         }
     }
 
@@ -300,9 +286,25 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 return@launch say("Não foi possível salvar as mudanças.")
             }
             if (saved == null) return@launch say("Não foi possível usar essa imagem.")
-            withoutLyrics -= song.fileKey
+            app.lyrics.searchAgain(song.fileKey)
             player.refresh(saved)
             say(if (saved.size == 1) "Informações salvas." else "Informações salvas em ${saved.size} músicas.")
+        }
+    }
+
+    /** Quantas destas músicas ainda esperam o gênero vir da internet. */
+    fun waitingGenre(songs: List<Song>) = if (settings.value.findGenres) songs.count { it.genreState < GenreState.AUTO } else 0
+
+    fun setGenre(songs: List<Song>, genre: String) {
+        viewModelScope.launch {
+            val others = repository.dao.pickGenre(songs.map { it.id }, genre)
+            say(
+                when {
+                    genre.isEmpty() -> if (songs.size == 1) "“${songs[0].title}” ficou sem gênero." else "${songs.size} músicas ficaram sem gênero."
+                    songs.size == 1 -> "“${songs[0].title}” agora é $genre."
+                    else -> "${songs.size} músicas agora são $genre."
+                } + if (others.isEmpty()) "" else " Também em ${songCount(others.size)} do mesmo artista, sem gênero até agora.",
+            )
         }
     }
 
@@ -369,14 +371,17 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // ---- Mais ouvidas ---------------------------------------------------------------------------
+    // ---- Estatísticas ---------------------------------------------------------------------------
+
+    /** O gênero de cada música, para as estatísticas. */
+    private val genreOf = library.filter { it.loaded }.map { lib -> lib.songs.filter { it.genre.isNotEmpty() }.associate { it.fileKey to it.genre } }.distinctUntilChanged()
 
     /** Nulo enquanto carrega. */
-    val listening: StateFlow<List<ListeningYear>?> = repository.dao.observeListens().map { listeningYears(it) }
+    val listening: StateFlow<ListeningHistory?> = combine(repository.dao.observeListens(), genreOf) { listens, genres -> listeningHistory(listens, genres = genres) }
         .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** Metas e conquistas; nulo enquanto carrega. */
-    val goals: StateFlow<Goals?> = repository.dao.observeListens().map { goals(it) }
+    val goals: StateFlow<Goals?> = combine(repository.dao.observeListens(), genreOf) { listens, genres -> goals(listens, genres = genres) }
         .flowOn(Dispatchers.Default).onEach(::celebrate).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     private var lastGoals: Goals? = null
@@ -388,8 +393,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         if (before == null || now.listens - before.listens !in 0..1) return
         val goal = settings.value.monthGoal
         val reached = goal > 0 && goal in before.monthMinutes + 1..now.monthMinutes
-        val won = now.achievements.zip(before.achievements).firstOrNull { (a, b) -> a.unlocked && !b.unlocked }?.first
-        if (reached) say("Você bateu a meta do mês: $goal minutos!") else if (won != null) say("Conquista: ${won.name}!")
+        val won = now.achievements.zip(before.achievements).filter { (a, b) -> a.unlocked && !b.unlocked }.map { it.first.name }
+        if (reached) say("Você bateu a meta do mês: $goal minutos!")
+        val evolved = if (now.level > before.level) " Seu personagem evoluiu: ${AVATAR_STAGES[now.level].name}!" else ""
+        if (won.isNotEmpty()) say((if (won.size == 1) "Conquista: ${won[0]}!" else "Conquistas: ${won.joinToString(", ")}!") + evolved)
     }
 
     /** As músicas do ranking que ainda estão na biblioteca, na mesma ordem. */
@@ -553,6 +560,8 @@ internal fun buildLibrary(songs: List<Song>, sort: SongSort): Library {
         favorites = songs.filter { it.isFavorite }.sortedByDescending { it.favoritedAt },
         recentlyPlayed = songs.filter { it.lastPlayedAt > 0 }.sortedByDescending { it.lastPlayedAt }.take(20),
         recentlyAdded = songs.sortedByDescending { it.addedAt }.take(20),
+        genres = songs.groupBy { it.genre }.map { (name, list) -> Genre(name, list.sortedWith(byTitle)) }
+            .sortedWith(compareBy<Genre> { it.name.isEmpty() }.thenByDescending { it.songs.size }.thenBy(collator) { it.name }),
         recentAlbums = albums.filter { a -> a.key.isNotEmpty() && a.songs.any { it.lastPlayedAt > 0 } }
             .sortedByDescending { a -> a.songs.maxOf { it.lastPlayedAt } }.take(6),
         byId = songs.associateBy { it.id },

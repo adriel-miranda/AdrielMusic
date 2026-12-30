@@ -10,6 +10,11 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
+    <!-- Ouvir no computador: o celular manda as músicas pelo Wi-Fi, só se o usuário ligar.
+         A segunda é exigida pelo Android para esse tipo de serviço -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+
     <!-- Pedidas somente ao tocar em "Buscar no celular" -->
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
     <uses-permission
@@ -61,6 +66,8 @@
                 <action android:name="androidx.media3.session.MediaSessionService" />
             </intent-filter>
         </service>
+
+        <service android:name=".pc.ComputerService" android:exported="false" android:foregroundServiceType="connectedDevice" />
 
         <receiver
             android:name="androidx.media3.session.MediaButtonReceiver"

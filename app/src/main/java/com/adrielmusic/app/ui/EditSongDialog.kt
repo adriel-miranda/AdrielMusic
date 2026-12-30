@@ -33,6 +33,7 @@ fun EditSongDialog(song: Song, others: List<Song>, onDismiss: () -> Unit, onSave
     var title by rememberSaveable { mutableStateOf(song.title) }
     var artist by rememberSaveable { mutableStateOf(song.artist) }
     var album by rememberSaveable { mutableStateOf(song.album) }
+    var genre by rememberSaveable { mutableStateOf(song.genre) }
     var picked by rememberSaveable { mutableStateOf<Uri?>(null) }
     var removed by rememberSaveable { mutableStateOf(false) }
     var everywhere by rememberSaveable { mutableStateOf(false) }
@@ -54,6 +55,7 @@ fun EditSongDialog(song: Song, others: List<Song>, onDismiss: () -> Unit, onSave
                 Field("Título", title) { title = it }
                 Field("Artista", artist) { artist = it }
                 Field("Álbum", album) { album = it }
+                Field("Gênero", genre) { genre = it }
                 if (others.isNotEmpty()) {
                     Row(Modifier.fillMaxWidth().toggleable(everywhere, role = Role.Checkbox, onValueChange = { everywhere = it }).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(everywhere, null)
@@ -70,7 +72,7 @@ fun EditSongDialog(song: Song, others: List<Song>, onDismiss: () -> Unit, onSave
             }
         },
         confirmButton = {
-            TextButton({ onSave(SongEdit(title, artist, album, picked, removed), if (everywhere) others else emptyList()); onDismiss() }, enabled = title.isNotBlank()) { Text("Salvar") }
+            TextButton({ onSave(SongEdit(title, artist, album, picked, removed, genre), if (everywhere) others else emptyList()); onDismiss() }, enabled = title.isNotBlank()) { Text("Salvar") }
         },
         dismissButton = { TextButton(onDismiss) { Text("Cancelar") } },
     )

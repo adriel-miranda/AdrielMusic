@@ -1,0 +1,230 @@
+package com.adrielmusic.app.pc
+
+import android.content.res.AssetFileDescriptor
+import android.webkit.MimeTypeMap
+import androidx.core.net.toUri
+import com.adrielmusic.app.AdrielMusicApp
+import com.adrielmusic.app.BuildConfig
+import com.adrielmusic.app.data.Listen
+import com.adrielmusic.app.data.Playlist
+import com.adrielmusic.app.data.pickGenre
+import com.adrielmusic.app.data.typedGenre
+import com.adrielmusic.app.data.Song
+import com.adrielmusic.app.online.LyricsTranslation
+import com.adrielmusic.app.online.unpackVerses
+import com.adrielmusic.app.playback.Loudness
+import com.adrielmusic.app.playback.VoiceMode
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.FileInputStream
+import java.io.InputStream
+
+/** Responde aos pedidos do programa do computador. Só os computadores autorizados passam de [hello] e [pair]. */
+class ComputerApi(private val app: AdrielMusicApp, private val onUse: () -> Unit = {}) {
+    private val computers = app.computers
+    private val dao get() = app.repository.dao
+    private val loudness by lazy { Loudness(app, dao) }
+
+    fun handle(request: HttpRequest): HttpResponse {
+        if (!isLocal(request.from)) return error(403, "rede")
+        if (request.path == "/hello") return if (request.method == "GET") hello() else error(404, "caminho")
+        if (request.path == "/pair") return if (request.method == "POST") pair(request) else error(404, "caminho")
+        val key = request.headers["authorization"]?.takeIf { it.startsWith("Bearer ") }?.substring(7)
+        if (key == null || computers.find(key) == null) return error(401, "chave")
+        onUse()
+        return runBlocking { answer(request) }
+    }
+
+    private fun hello() = json(
+        JSONObject().put("app", "AdrielMusic").put("api", 1).put("id", computers.phoneId).put("name", computers.phoneName)
+            .put("version", BuildConfig.VERSION_NAME).put("time", System.currentTimeMillis()).put("pairing", computers.pairing.value?.blocked == false),
+    )
+
+    private fun pair(request: HttpRequest): HttpResponse {
+        val body = request.json() ?: return error(400, "pedido")
+        return when (val result = computers.pair(body.optString("code"), body.optString("name"))) {
+            is PairResult.Done -> { onUse(); json(JSONObject().put("key", result.key).put("id", computers.phoneId).put("name", computers.phoneName)) }
+            PairResult.Wrong -> error(403, "codigo")
+            PairResult.Closed -> error(409, "fechado")
+            PairResult.Blocked -> error(429, "bloqueado")
+        }
+    }
+
+    private suspend fun answer(request: HttpRequest): HttpResponse {
+        val parts = request.path.trim('/').split('/')
+        val id = parts.getOrNull(1)?.toLongOrNull()
+        val body = if (request.method == "POST") request.json() ?: return error(400, "pedido") else JSONObject()
+        return when ("${request.method} ${parts[0]}${if (parts.size > 2) "/${parts[2]}" else ""}") {
+            "GET library" -> unlessKnown(request, library())
+            "GET listens" -> unlessKnown(request, listens())
+            "GET song", "HEAD song" -> withSong(id) { audio(it, request.query["voice"]) }
+            "GET cover" -> cover(parts.getOrNull(1).orEmpty())
+            "GET loudness" -> withSong(id) { json(JSONObject().put("loud", loudness.of(it).toDouble())) }
+            "GET lyrics" -> withSong(id) { lyrics(it) }
+            "POST lyrics/offset" -> withSong(id) { dao.setLyricsOffset(it.fileKey, body.optLong("offset").coerceIn(-600_000, 600_000)); ok() }
+            "POST lyrics/translate" -> withSong(id) { translate(it, body.optBoolean("download")) }
+            "GET karaoke" -> withSong(id) { karaoke(it) }
+            "POST karaoke" -> withSong(id) { song -> withContext(Dispatchers.Main) { app.karaoke.prepare(song) {} }; karaoke(song) }
+            "POST karaoke/cancel" -> withSong(id) { song -> withContext(Dispatchers.Main) { app.karaoke.cancel(song.id) }; ok() }
+            "POST played" -> withSong(id) { dao.markPlayed(it.id, System.currentTimeMillis()); ok() }
+            "POST listen" -> withSong(id) { listen(it, body) }
+            "POST favorite" -> withSong(id) { dao.setFavoritedAt(it.id, if (body.optBoolean("on")) System.currentTimeMillis() else 0); ok() }
+            "POST genre" -> json(JSONObject().put("others", JSONArray(dao.pickGenre(body.ids(), typedGenre(body.optString("genre"), dao.allSongs().map { it.genre }.distinct())))))
+            "POST playlists" -> newPlaylist(body)
+            "POST playlist/add" -> withPlaylist(id) { ok().also { _ -> dao.addToPlaylist(it.id, body.ids()) } }
+            "POST playlist/remove" -> withPlaylist(id) { ok().also { _ -> body.ids().forEach { song -> dao.removeFromPlaylist(it.id, song) } } }
+            else -> error(404, "caminho")
+        }
+    }
+
+    // ---- Biblioteca ------------------------------------------------------------------------------
+
+    private suspend fun library(): JSONObject {
+        val loud = dao.allLoudness().associate { it.fileKey to it.lufs }
+        val missing = app.repository.missing.value
+        val settings = app.settings.settings.value
+        return JSONObject()
+            .put("songs", array(dao.allSongs()) {
+                JSONObject().put("id", it.id).put("key", app.karaoke.name(it.fileKey)).put("title", it.title).put("artist", it.artist)
+                    .put("album", it.album).put("genre", it.genre).put("albumArtist", it.albumArtist).put("track", it.trackNumber).put("duration", it.durationMs)
+                    .put("trimStart", it.trimStartMs).put("trimEnd", it.trimEndMs).put("cover", coverName(it.artworkPath))
+                    .put("added", it.addedAt).put("played", it.lastPlayedAt).put("favorite", it.favoritedAt)
+                    .put("loud", loud[it.fileKey]?.toDouble() ?: JSONObject.NULL).put("karaoke", app.karaoke.isReady(it)).put("missing", it.id in missing)
+            })
+            .put("playlists", array(dao.allPlaylists()) {
+                JSONObject().put("id", it.id).put("name", it.name).put("cover", coverName(it.coverPath)).put("songs", JSONArray(dao.playlistSongIds(it.id)))
+            })
+            .put("settings", JSONObject().put("theme", settings.theme.name).put("accent", settings.accent.name).put("evenVolume", settings.evenVolume).put("monthGoal", settings.monthGoal))
+    }
+
+    /** O histórico, para as mais ouvidas. Cada música aparece uma vez, com os textos da última audição. */
+    private suspend fun listens(): JSONObject {
+        val all = dao.allListens()
+        val order = LinkedHashMap<String, Int>()
+        val rows = all.map { JSONArray(listOf(it.startedAt, order.getOrPut(it.fileKey) { order.size }, it.listenedMs)) }
+        val last = all.associateBy { it.fileKey }
+        val ids = dao.allSongs().associate { it.fileKey to it.id }
+        return JSONObject().put("listens", JSONArray(rows)).put("songs", array(order.keys) { key ->
+            val l = last.getValue(key)
+            JSONObject().put("id", ids[key] ?: JSONObject.NULL).put("title", l.title).put("artist", l.artist).put("cover", coverName(l.artworkPath))
+        })
+    }
+
+    /** Se nada mudou desde a última vez, não manda tudo de novo. */
+    private fun unlessKnown(request: HttpRequest, value: JSONObject): HttpResponse {
+        val bytes = value.toString().toByteArray()
+        val tag = "\"${java.util.UUID.nameUUIDFromBytes(bytes)}\""
+        val headers = mapOf("ETag" to tag)
+        return if (request.headers["if-none-match"] == tag) HttpResponse(304, headers = headers) else HttpResponse(200, bytes = bytes, headers = headers)
+    }
+
+    private suspend fun newPlaylist(body: JSONObject): HttpResponse {
+        val name = body.optString("name").trim().take(80)
+        if (name.isEmpty()) return error(400, "nome")
+        val id = dao.insertPlaylist(Playlist(name = name, createdAt = System.currentTimeMillis()))
+        dao.addToPlaylist(id, body.ids())
+        return json(JSONObject().put("id", id))
+    }
+
+    private suspend fun listen(song: Song, body: JSONObject): HttpResponse {
+        val at = body.optLong("startedAt")
+        val listened = body.optLong("listenedMs")
+        if (at !in 1..System.currentTimeMillis() + 60_000 || listened !in 1..86_400_000) return error(400, "pedido")
+        dao.saveListen(Listen(at, song.fileKey, song.title, song.artist, song.artworkPath, listened))
+        return ok()
+    }
+
+    // ---- Arquivos --------------------------------------------------------------------------------
+
+    private fun audio(song: Song, voice: String?): HttpResponse {
+        if (voice != null) {
+            val mode = VoiceMode.entries.firstOrNull { it.name == voice } ?: return error(400, "voz")
+            val file = app.karaoke.file(song.fileKey, mode)?.takeIf(File::isFile) ?: return error(404, "karaoke")
+            return HttpResponse(200, "audio/mp4", content = FileContent(file))
+        }
+        val uri = song.uri.toUri()
+        val path = uri.path.takeIf { uri.scheme == "file" }
+        return try {
+            if (path != null) HttpResponse(200, mimeType(File(path).extension), content = FileContent(File(path).also { require(it.isFile) }))
+            else HttpResponse(200, app.contentResolver.getType(uri) ?: "application/octet-stream", content = DescriptorContent(app.contentResolver.openAssetFileDescriptor(uri, "r")!!))
+        } catch (_: Exception) {
+            // Apagada, movida ou em um cartão retirado.
+            error(404, "arquivo")
+        }
+    }
+
+    private fun mimeType(extension: String) = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension.lowercase()) ?: "application/octet-stream"
+
+    private fun coverName(path: String?): Any = path?.let(::File)?.let { "${it.parentFile?.name}-${it.name}" } ?: JSONObject.NULL
+
+    private fun cover(name: String): HttpResponse {
+        val (folder, file) = Regex("(artwork|covers)-([A-Za-z0-9_-]+\\.[a-z0-9]+)").matchEntire(name)?.destructured ?: return error(404, "capa")
+        val image = File(File(app.filesDir, folder), file)
+        if (!image.isFile) return error(404, "capa")
+        return HttpResponse(200, mimeType(image.extension), content = FileContent(image))
+    }
+
+    // ---- Letra e karaokê -------------------------------------------------------------------------
+
+    private suspend fun lyrics(song: Song): HttpResponse {
+        val lyrics = app.lyrics.of(song).getOrElse { return error(503, "internet") } ?: return json(JSONObject().put("found", false))
+        return json(
+            JSONObject().put("found", true).put("text", lyrics.text).put("synced", lyrics.synced.orEmpty()).put("offset", lyrics.offsetMs)
+                .put("translation", lyrics.translation?.let { JSONObject(unpackVerses(it)) } ?: JSONObject.NULL),
+        )
+    }
+
+    private suspend fun translate(song: Song, download: Boolean): HttpResponse {
+        val lyrics = dao.lyrics(song.fileKey) ?: return error(404, "letra")
+        val answer = JSONObject()
+        when (val result = app.lyrics.translate(song, lyrics, download)) {
+            is LyricsTranslation.Ready -> answer.put("state", "ready").put("verses", JSONObject(result.verses))
+            is LyricsTranslation.NeedsDownload -> answer.put("state", "download").put("language", result.language)
+            LyricsTranslation.AlreadyPortuguese -> answer.put("state", "portuguese")
+            LyricsTranslation.UnknownLanguage -> answer.put("state", "unknown")
+            LyricsTranslation.Failed, is LyricsTranslation.Working -> answer.put("state", "failed")
+        }
+        return json(answer)
+    }
+
+    private fun karaoke(song: Song): HttpResponse {
+        val work = app.karaoke.work.value.firstOrNull { it.songId == song.id }
+        return json(JSONObject().put("ready", app.karaoke.isReady(song)).put("working", work != null).put("progress", work?.progress?.toDouble() ?: JSONObject.NULL))
+    }
+
+    // ---- Apoio -----------------------------------------------------------------------------------
+
+    private suspend fun withSong(id: Long?, block: suspend (Song) -> HttpResponse): HttpResponse =
+        id?.let { dao.songsByIds(listOf(it)).firstOrNull() }?.let { block(it) } ?: error(404, "musica")
+
+    private suspend fun withPlaylist(id: Long?, block: suspend (Playlist) -> HttpResponse): HttpResponse =
+        dao.allPlaylists().firstOrNull { it.id == id }?.let { block(it) } ?: error(404, "playlist")
+
+    private suspend fun JSONObject.ids(): List<Long> {
+        val wanted = optJSONArray("songs")?.let { a -> (0 until a.length()).map { a.optLong(it) } }.orEmpty().take(20_000)
+        return app.repository.songsInOrder(wanted).map { it.id }
+    }
+
+    private inline fun <T> array(items: Iterable<T>, toJson: (T) -> JSONObject) = JSONArray().apply { items.forEach { put(toJson(it)) } }
+    private fun HttpRequest.json() = runCatching { JSONObject(body.decodeToString().ifBlank { "{}" }) }.getOrNull()
+    private fun json(value: JSONObject) = HttpResponse(200, bytes = value.toString().toByteArray())
+    private fun ok() = json(JSONObject())
+    private fun error(status: Int, reason: String) = HttpResponse(status, bytes = JSONObject().put("error", reason).toString().toByteArray())
+}
+
+private class FileContent(private val file: File) : Content {
+    override val size = file.length()
+    override fun openAt(position: Long): InputStream = FileInputStream(file).apply { channel.position(position) }
+    override fun close() = Unit
+}
+
+/** Música que ficou na pasta do usuário, aberta pelo sistema. */
+private class DescriptorContent(private val descriptor: AssetFileDescriptor) : Content {
+    override val size = descriptor.length.takeIf { it >= 0 } ?: descriptor.parcelFileDescriptor.statSize.also { if (it < 0) { descriptor.close(); throw java.io.IOException("Tamanho desconhecido") } }
+    override fun openAt(position: Long): InputStream = FileInputStream(descriptor.fileDescriptor).apply { channel.position(descriptor.startOffset + position) }
+    override fun close() = descriptor.close()
+}

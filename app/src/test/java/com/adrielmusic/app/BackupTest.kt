@@ -3,6 +3,10 @@ package com.adrielmusic.app
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.adrielmusic.app.data.Goals
+import com.adrielmusic.app.data.AvatarStage
+import com.adrielmusic.app.data.Achievement
+import com.adrielmusic.app.data.AVATAR_STAGES
 import com.adrielmusic.app.data.*
 import com.adrielmusic.app.online.pickLyrics
 import com.adrielmusic.app.playback.FadeProcessor
@@ -172,9 +176,18 @@ class BackupTest {
         val g = goals(history, today, ZoneOffset.UTC)
         assertEquals(listOf<Any>(3, 8, false, 30L, 30L, "Beto"), listOf(g.streak, g.bestStreak, g.listenedToday, g.monthMinutes, g.weekMinutes, g.weekArtist!!.name))
         assertTrue(g.achievements.first { it.name == "No embalo" }.unlocked)
-        assertEquals(1L, g.achievements.first { it.name == "Coruja" }.value)
+        assertEquals(50, g.achievements.distinctBy { it.name }.size)
+        val values = listOf("Coruja", "Primeiro play", "Dez horas", "Hora do som", "Sem parar", "Semana cheia", "Mês de ouro", "Boa companhia", "Queridinha", "Fã-clube", "Dia completo", "Fim de semana animado", "Doze meses de som")
+        assertEquals(listOf<Long>(1, 12, 2, 10, 1, 40, 80, 2, 12, 10, 1, 3, 3), values.map { name -> g.achievements.first { it.name == name }.value })
         assertEquals(0, goals(history, today.plusDays(2), ZoneOffset.UTC).streak)
         assertEquals(0, goals(emptyList(), today, ZoneOffset.UTC).streak)
+    }
+
+    @Test fun `personagem evolui com as conquistas`() {
+        fun goalsWith(unlocked: Int) = Goals(0, 0, false, 0, 0, null, null, List(50) { Achievement("", "$it", "", if (it < unlocked) 1 else 0, 1) }, 0)
+        assertEquals(listOf(0, 1, 1, 2, 3, 9, 10), listOf(0, 1, 2, 3, 6, 49, 50).map { goalsWith(it).level })
+        val drawn = org.json.JSONArray(ApplicationProvider.getApplicationContext<Context>().assets.open("personagem.json").bufferedReader().readText())
+        assertEquals(AVATAR_STAGES, List(drawn.length()) { drawn.getJSONObject(it).let { d -> AvatarStage(d.getString("name"), d.getInt("at")) } })
     }
 
     private fun row(duration: Int, vararg starts: Int, head: String = "") = JSONObject().put("trackName", "Maré").put("artistName", "Lia").put("duration", duration)

@@ -102,6 +102,9 @@ class Karaoke(private val context: Context, private val settings: SettingsStore,
     fun file(fileKey: String): File? =
         _mode.value.takeIf { it != VoiceMode.NORMAL && name(fileKey) in _ready.value }?.let { target(fileKey, it) }
 
+    /** A versão preparada de uma música, qualquer que seja o modo em uso. */
+    fun file(fileKey: String, mode: VoiceMode): File? = if (mode != VoiceMode.NORMAL && name(fileKey) in _ready.value) target(fileKey, mode) else null
+
     fun owns(path: String?) = path != null && File(path).parentFile == folder
 
     fun open() { _mode.value = settings.settings.value.karaokeVoice }
@@ -169,7 +172,8 @@ class Karaoke(private val context: Context, private val settings: SettingsStore,
         scope.launch(Dispatchers.IO) { names.forEach { name -> VoiceMode.entries.forEach { File(folder, "$name-${it.suffix}.m4a").delete() } } }
     }
 
-    private fun name(fileKey: String) = names.getOrPut(fileKey) {
+    /** Resumo do arquivo original, usado como nome. */
+    fun name(fileKey: String) = names.getOrPut(fileKey) {
         MessageDigest.getInstance("SHA-1").digest(fileKey.toByteArray()).joinToString("") { "%02x".format(it) }
     }
     private val names = java.util.concurrent.ConcurrentHashMap<String, String>()
