@@ -3,6 +3,11 @@
 Reprodutor de músicas para Android que toca os arquivos do celular, sem internet.</p>
 
 <p align="center">
+<a href="https://github.com/adriel-miranda/AdrielMusic/raw/downloads/AdrielMusic-Windows-1.2.0.exe"><img src="docs/baixar-windows.svg" width="300" alt="Baixar para Windows"></a>
+<br><sub>Windows 10 ou 11, 98 MB. Precisa do AdrielMusic no celular, no mesmo Wi-Fi. <a href="#ouvir-no-computador">Como conectar</a></sub>
+</p>
+
+<p align="center">
 <img src="docs/inicio.png" width="31%" alt="Tela inicial"> <img src="docs/player.png" width="31%" alt="Player com a letra e as cores da capa"> <img src="docs/metas.png" width="31%" alt="Metas e conquistas">
 <br><img src="docs/karaoke.png" width="95%" alt="Karaokê em tela cheia">
 <br><sub>Músicas, artistas, capas e letra das imagens são fictícios.</sub>
@@ -33,7 +38,7 @@ Reprodutor de músicas para Android que toca os arquivos do celular, sem interne
 
 As músicas continuam no celular; o computador as toca pelo Wi-Fi, sem passar pela internet.
 
-1. No Windows, gere e abra o instalador (veja **Programa para Windows**). Ele não tem assinatura digital paga, então o Windows pode mostrar "O Windows protegeu o computador": clique em **Mais informações > Executar assim mesmo**.
+1. No Windows, [baixe o instalador](https://github.com/adriel-miranda/AdrielMusic/raw/downloads/AdrielMusic-Windows-1.2.0.exe) e abra. Quem preferir pode gerar o seu (veja **Programa para Windows**). Ele não tem assinatura digital paga, então o Windows pode mostrar "O Windows protegeu o computador": clique em **Mais informações > Executar assim mesmo**.
 2. No celular, abra **Configurações > Ouvir no computador** e ligue a função.
 3. Com os dois no mesmo Wi-Fi, o programa encontra o celular sozinho. Digite nele o código de seis números que aparece no celular. É só na primeira vez.
 

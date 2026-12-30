@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="300" height="60" viewBox="0 0 300 60" role="img" aria-label="Baixar para Windows">
+<rect width="300" height="60" rx="30" fill="#7c2ff0"/>
+<path d="M41 17v18m-8-8 8 8 8-8M31 42h20" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="68" y="37" fill="#fff" font-family="Montserrat,Segoe UI,Roboto,Arial,sans-serif" font-size="19" font-weight="700">Baixar para Windows</text>
+</svg>
