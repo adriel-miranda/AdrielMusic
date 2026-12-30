@@ -119,7 +119,9 @@ import com.adrielmusic.app.ui.Wordmark
 import com.adrielmusic.app.ui.albumKeyOrTitle
 import com.adrielmusic.app.ui.searchable
 import com.adrielmusic.app.data.Genre
+import com.adrielmusic.app.data.Language
 import com.adrielmusic.app.data.genreWords
+import com.adrielmusic.app.data.languageName
 import androidx.compose.material.icons.rounded.Category
 import com.adrielmusic.app.ui.formatTime
 import com.adrielmusic.app.ui.songCount
@@ -358,14 +360,14 @@ private fun Cover(
 // ---- Biblioteca ---------------------------------------------------------------------------------
 
 enum class LibraryFilter(val label: String) {
-    SONGS("Músicas"), PLAYLISTS("Playlists"), ARTISTS("Artistas"), ALBUMS("Álbuns"), GENRES("Gêneros"), FAVORITES("Favoritas"), RECENT("Recentes")
+    SONGS("Músicas"), PLAYLISTS("Playlists"), ARTISTS("Artistas"), ALBUMS("Álbuns"), GENRES("Gêneros"), LANGUAGES("Idiomas"), FAVORITES("Favoritas"), RECENT("Recentes")
 }
 
 @Composable
 fun LibraryScreen(
     library: Library, playlists: List<PlaylistSummary>, filter: LibraryFilter, sort: SongSort, actions: SongActions,
     onFilter: (LibraryFilter) -> Unit, onSort: (SongSort) -> Unit, onScan: () -> Unit, onPickFiles: () -> Unit, onImport: () -> Unit,
-    onSearch: () -> Unit, onCreatePlaylist: () -> Unit, onPlaylist: (Long) -> Unit, onArtist: (Artist) -> Unit, onAlbum: (Album) -> Unit, onGenre: (Genre) -> Unit,
+    onSearch: () -> Unit, onCreatePlaylist: () -> Unit, onPlaylist: (Long) -> Unit, onArtist: (Artist) -> Unit, onAlbum: (Album) -> Unit, onGenre: (Genre) -> Unit, onLanguage: (Language) -> Unit,
 ) {
     Column(Modifier.fillMaxSize()) {
         ScreenBar("Biblioteca") {
@@ -399,6 +401,9 @@ fun LibraryScreen(
             }
             LibraryFilter.GENRES -> CoverGrid(library.genres, { it.name }) {
                 Cover(it.artworkPath, it.displayName, it.displayName, songCount(it.songs.size), icon = Icons.Rounded.Category) { onGenre(it) }
+            }
+            LibraryFilter.LANGUAGES -> CoverGrid(library.languages, { it.tag }) {
+                Cover(it.artworkPath, it.name, it.name, songCount(it.songs.size), icon = Icons.Rounded.Language) { onLanguage(it) }
             }
         }
     }
@@ -522,6 +527,8 @@ fun DetailScreen(
     onReorder: ((List<Long>) -> Unit)? = null,
     /** Músicas da lista importada que ainda não estão no celular. */
     waiting: Int = 0, onWaiting: () -> Unit = {},
+    /** Entre o título e as músicas. */
+    about: (@Composable () -> Unit)? = null,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     // Cópia local para a lista acompanhar o dedo enquanto arrasta.
@@ -559,6 +566,7 @@ fun DetailScreen(
                     }
                 }
             }
+            if (about != null) item(key = "sobre") { about() }
             if (waiting > 0) {
                 item(key = "faltam") {
                     Surface(
@@ -723,7 +731,7 @@ private fun SearchField(query: String, onChange: (String) -> Unit, hint: String,
     val keyboard = LocalSoftwareKeyboardController.current
     TextField(
         query, onChange, modifier.fillMaxWidth().padding(horizontal = 20.dp),
-        placeholder = { Text(hint) }, singleLine = true, shape = RoundedCornerShape(14.dp),
+        placeholder = { Text(hint, maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true, shape = RoundedCornerShape(14.dp),
         leadingIcon = { Icon(Icons.Rounded.Search, null) },
         trailingIcon = { if (query.isNotEmpty()) IconButton({ onChange("") }) { Icon(Icons.Rounded.Close, "Limpar") } },
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -734,11 +742,11 @@ private fun SearchField(query: String, onChange: (String) -> Unit, hint: String,
 
 // ---- Pesquisa -----------------------------------------------------------------------------------
 
-private enum class SearchFilter(val label: String) { ALL("Tudo"), SONGS("Músicas"), ARTISTS("Artistas"), ALBUMS("Álbuns"), GENRES("Gêneros") }
+private enum class SearchFilter(val label: String) { ALL("Tudo"), SONGS("Músicas"), ARTISTS("Artistas"), ALBUMS("Álbuns"), GENRES("Gêneros"), LANGUAGES("Idiomas") }
 
 @Composable
 fun SearchScreen(
-    library: Library, actions: SongActions, onBack: () -> Unit, onArtist: (Artist) -> Unit, onAlbum: (Album) -> Unit, onGenre: (Genre) -> Unit,
+    library: Library, actions: SongActions, onBack: () -> Unit, onArtist: (Artist) -> Unit, onAlbum: (Album) -> Unit, onGenre: (Genre) -> Unit, onLanguage: (Language) -> Unit,
     onOnline: (String) -> Unit, onWeb: (String) -> Unit, onSpotify: (String) -> Unit,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
@@ -746,13 +754,15 @@ fun SearchScreen(
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { if (query.isEmpty()) focus.requestFocus() }
 
-    val index = remember(library.songs) { library.songs.map { it to "${it.title} ${it.artist} ${it.album} ${genreWords(it.genre)}".searchable() } }
+    val index = remember(library.songs) { library.songs.map { it to "${it.title} ${it.artist} ${it.album} ${genreWords(it.genre)} ${if (it.language.isEmpty()) "" else languageName(it.language)}".searchable() } }
     val words = query.searchable().split(' ').filter { it.isNotBlank() }
     fun matches(text: String) = words.all { it in text }
     val songs = remember(index, query) { if (words.isEmpty()) emptyList() else index.filter { matches(it.second) }.map { it.first } }
     val artists = remember(library.artists, query) { if (words.isEmpty()) emptyList() else library.artists.filter { matches(it.name.searchable()) } }
     val albums = remember(library.albums, query) { if (words.isEmpty()) emptyList() else library.albums.filter { matches("${it.name} ${it.artist}".searchable()) } }
     val genres = remember(library.genres, query) { if (words.isEmpty()) emptyList() else library.genres.filter { it.name.isNotEmpty() && matches(genreWords(it.name).searchable()) } }
+    val languages = remember(library.languages, query) { if (words.isEmpty()) emptyList() else library.languages.filter { it.tag.isNotEmpty() && matches(it.name.searchable()) } }
+    val showLanguages = filter == SearchFilter.ALL || filter == SearchFilter.LANGUAGES
     val showGenres = filter == SearchFilter.ALL || filter == SearchFilter.GENRES
     val showArtists = filter == SearchFilter.ALL || filter == SearchFilter.ARTISTS
     val showAlbums = filter == SearchFilter.ALL || filter == SearchFilter.ALBUMS
@@ -760,13 +770,13 @@ fun SearchScreen(
 
     Column(Modifier.fillMaxSize().imePadding()) {
         ScreenBar("Pesquisar", onBack)
-        SearchField(query, { query = it }, "Música, artista, álbum ou gênero", Modifier.focusRequester(focus))
+        SearchField(query, { query = it }, "Música, artista, gênero ou idioma", Modifier.focusRequester(focus))
         Row(
             Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) { SearchFilter.entries.forEach { FilterChip(it == filter, { filter = it }, { Text(it.label) }) } }
 
-        val nothing = (!showSongs || songs.isEmpty()) && (!showArtists || artists.isEmpty()) && (!showAlbums || albums.isEmpty()) && (!showGenres || genres.isEmpty())
+        val nothing = (!showSongs || songs.isEmpty()) && (!showArtists || artists.isEmpty()) && (!showAlbums || albums.isEmpty()) && (!showGenres || genres.isEmpty()) && (!showLanguages || languages.isEmpty())
         when {
             words.isEmpty() -> Column {
                 Text(
@@ -787,6 +797,12 @@ fun SearchScreen(
                     item { SectionTitle("Gêneros") }
                     items(genres, key = { "ge" + it.name }) {
                         PlaylistRow(it.artworkPath, it.name, songCount(it.songs.size), Icons.Rounded.Category) { onGenre(it) }
+                    }
+                }
+                if (showLanguages && languages.isNotEmpty()) {
+                    item { SectionTitle("Idiomas") }
+                    items(languages, key = { "id" + it.tag }) {
+                        PlaylistRow(it.artworkPath, it.name, songCount(it.songs.size), Icons.Rounded.Language) { onLanguage(it) }
                     }
                 }
                 if (showArtists && artists.isNotEmpty()) {

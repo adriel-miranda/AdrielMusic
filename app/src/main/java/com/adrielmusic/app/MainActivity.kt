@@ -88,6 +88,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        (application as AdrielMusicApp).onScreen.value = true
         vm.player.connect()
         vm.sync()
         // Depois de reiniciar o celular, volta a atender o computador assim que o app abre.
@@ -98,6 +99,7 @@ class MainActivity : ComponentActivity() {
         // Com o app em segundo plano, a televisão continua acompanhando a música.
         if (!tv.isShowing) vm.player.disconnect()
         vm.online.stopPreview()
+        (application as AdrielMusicApp).onScreen.value = false
         super.onStop()
     }
 

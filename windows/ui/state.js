@@ -1,6 +1,6 @@
 import { batch, computed, effect, signal } from '@preact/signals'
 import { appTheme, brandColors, coverTheme, cssColors, mainColors } from './colors.js'
-import { buildLibrary, songCount } from './library.js'
+import { buildLibrary, languageName, songCount } from './library.js'
 import { goals, listeningHistory, readListens } from './listening.js'
 
 export const desktop = window.desktop
@@ -31,6 +31,9 @@ export const api = (method, path, body, timeout) => desktop.ask('api', method, p
 /** Se o celular já informa os gêneros: a partir da versão 2.9.0 dele. */
 export const hasGenres = computed(() => library.value.genres.length > 0)
 
+/** E os idiomas: a partir da 2.10.0. */
+export const hasLanguages = computed(() => library.value.languages.length > 0)
+
 /** Muda aqui na hora e manda ao celular; se ele recusar, volta ao que era. */
 async function change(edit, path, body, failed) {
   const before = data.value
@@ -55,6 +58,15 @@ export async function setGenre(songs, genre) {
   if (others.length) data.value = mark(new Set(others))(data.value)
   say((genre ? `${one ? `${one} agora é` : `${songs.length} músicas agora são`} ${genre}.` : one ? `${one} ficou sem gênero.` : `${songs.length} músicas ficaram sem gênero.`)
     + (others.length ? ` Também em ${songCount(others.length)} do mesmo artista, sem gênero até agora.` : ''))
+}
+export async function setLanguage(songs, language) {
+  const ids = new Set(songs.map(s => s.id)), mark = ids => d => ({ ...d, songs: d.songs.map(s => ids.has(s.id) ? { ...s, language } : s) })
+  const done = await change(mark(ids), '/language', { songs: [...ids], language }, 'Não foi possível mudar o idioma.')
+  if (!done) return
+  // As do mesmo artista que estavam sem idioma acompanham.
+  const others = done.others?.length ?? 0
+  if (others) data.value = mark(new Set(done.others))(data.value)
+  say(`${songs.length === 1 ? `“${songs[0].title}”` : songCount(songs.length)}: ${language ? languageName(language) : 'sem idioma'}.` + (others ? ` Também em ${songCount(others)} que estavam sem idioma.` : ''))
 }
 export const setSong = (id, fields) => { data.value = data.value && editSong(id, fields)(data.value) }
 

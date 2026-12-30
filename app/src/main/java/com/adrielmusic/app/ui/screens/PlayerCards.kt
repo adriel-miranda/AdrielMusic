@@ -1,0 +1,167 @@
+package com.adrielmusic.app.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.adrielmusic.app.data.Lyrics
+import com.adrielmusic.app.data.LyricLine
+import com.adrielmusic.app.data.Song
+import com.adrielmusic.app.data.albumKey
+import com.adrielmusic.app.data.languageName
+import com.adrielmusic.app.data.mainArtist
+import com.adrielmusic.app.data.songsWithArtist
+import com.adrielmusic.app.ui.ArtistPage
+import com.adrielmusic.app.ui.Artwork
+import com.adrielmusic.app.ui.Library
+import com.adrielmusic.app.ui.LocalPlayerColors
+import com.adrielmusic.app.ui.albumKeyOrTitle
+import com.adrielmusic.app.ui.rememberOnline
+import com.adrielmusic.app.ui.songCount
+
+/** O que os cartões abaixo dos controles mostram e abrem. */
+class PlayerLinks(
+    val library: Library, val artistPage: suspend (String) -> ArtistPage, val onArtist: (String) -> Unit, val onAlbum: (String) -> Unit,
+    val onGenre: (String) -> Unit, val onLanguage: (String) -> Unit, val onTv: () -> Unit,
+)
+
+private val shape = RoundedCornerShape(16.dp)
+
+@Composable
+private fun Card(title: String, content: @Composable ColumnScope.() -> Unit) =
+    Surface(Modifier.fillMaxWidth(), shape = shape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Column(Modifier.padding(16.dp)) {
+            Text(title, Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.titleMedium)
+            content()
+        }
+    }
+
+/** Alguns versos em volta do atual, na cor da capa. Leva à letra inteira. */
+@Composable
+internal fun LyricsCard(result: Result<Lyrics?>?, searching: Boolean, lines: List<LyricLine>, current: Int, verses: Map<String, String>, onOpen: () -> Unit) {
+    val back = lerp(LocalPlayerColors.current[0], Color.Black, 0.55f)
+    val lyrics = result?.getOrNull()
+    val plain = remember(lyrics?.text) { lyrics?.text.orEmpty().lines().map(String::trim).filter { it.isNotEmpty() }.take(SHOWN) }
+    Surface(onOpen, Modifier.fillMaxWidth(), shape = shape, color = back, contentColor = Color.White) {
+        Column(Modifier.padding(18.dp)) {
+            Text("Prévia da letra", Modifier.padding(bottom = 12.dp), style = MaterialTheme.typography.titleMedium)
+            val style = MaterialTheme.typography.titleLarge
+            when {
+                lines.isNotEmpty() -> {
+                    val from = (current - 1).coerceIn(0, (lines.size - SHOWN).coerceAtLeast(0))
+                    lines.subList(from, (from + SHOWN).coerceAtMost(lines.size)).forEachIndexed { i, line ->
+                        val color = Color.White.copy(alpha = if (from + i == current) 1f else if (from + i < current) 0.45f else 0.68f)
+                        Column(Modifier.padding(vertical = 5.dp)) {
+                            Text(line.text.ifEmpty { "♪" }, style = style, color = color)
+                            verses[line.text]?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = color) }
+                        }
+                    }
+                }
+                plain.isNotEmpty() -> plain.forEach { Text(it, Modifier.padding(vertical = 5.dp), style = style, color = Color.White.copy(alpha = 0.8f)) }
+                else -> Text(
+                    when {
+                        result == null -> if (searching) "Procurando a letra…" else "Toque para procurar a letra desta música."
+                        result.isFailure -> "Não foi possível buscar a letra. Confira a internet."
+                        else -> "Não encontrei a letra desta música."
+                    },
+                    style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.8f),
+                )
+            }
+            Button(onOpen, Modifier.padding(top = 12.dp), colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black)) { Text("Mostrar letra") }
+        }
+    }
+}
+
+private const val SHOWN = 5
+
+/** Artista, créditos e mais músicas da biblioteca. [visible] fica verdadeiro quando a pessoa rola até aqui: só então a biografia é procurada. */
+@Composable
+internal fun SongCards(song: Song, links: PlayerLinks, visible: Boolean) {
+    val library = links.library
+    val artist = remember(song.artist, library) { mainArtist(song.artist) { name -> library.artists.any { it.name.equals(name, ignoreCase = true) } } }
+    if (artist.isNotBlank()) AboutArtist(song, artist, remember(artist, library.songs) { songsWithArtist(library.songs, artist).size }, links, visible)
+
+    val album = song.album.takeIf { it.isNotBlank() }
+    if (artist.isNotBlank() || album != null) Card("Créditos") {
+        if (artist.isNotBlank()) Credit(artist, "Artista principal", "Ver músicas") { links.onArtist(artist) }
+        val guests = song.artist.removePrefix(artist).trimStart(' ', ',', ';', '/', '(').trimEnd(')').trim()
+        if (guests.isNotEmpty()) Credit(guests, "Participação")
+        if (album != null) Credit(album, "Álbum", "Ver álbum") { links.onAlbum(song.albumKey) }
+        if (song.albumArtist.isNotBlank() && !song.albumArtist.equals(artist, ignoreCase = true)) Credit(song.albumArtist, "Artista do álbum")
+    }
+
+    // Um atalho só aparece se levar a mais alguma música.
+    val more = remember(song.id, song.genre, song.language, artist, library) {
+        buildList {
+            fun add(title: String, songs: List<Song>, open: () -> Unit) { if (songs.any { it.id != song.id }) add(Triple(title, songs.firstOrNull { it.id != song.id && it.artworkPath != null } ?: songs.first { it.id != song.id }, open)) }
+            if (artist.isNotBlank()) add("Músicas de $artist", songsWithArtist(library.songs, artist)) { links.onArtist(artist) }
+            if (song.genre.isNotEmpty()) add("Mais ${song.genre}", library.genres.firstOrNull { it.name == song.genre }?.songs.orEmpty()) { links.onGenre(song.genre) }
+            if (song.language.isNotEmpty()) add("Cantadas em ${languageName(song.language).lowercase()}", library.languages.firstOrNull { it.tag == song.language }?.songs.orEmpty()) { links.onLanguage(song.language) }
+        }
+    }
+    if (more.isNotEmpty()) Card(if (artist.isBlank()) "Conheça mais" else "Conheça $artist") {
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            more.forEach { (title, cover, open) ->
+                Box(Modifier.width(112.dp).height(164.dp).clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button, onClick = open)) {
+                    Artwork(cover.artworkPath, cover.albumKeyOrTitle(), Modifier.fillMaxSize(), iconSize = 36.dp)
+                    Shade()
+                    Text(title, Modifier.align(Alignment.BottomStart).padding(10.dp), color = Color.White, maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Shade(alpha: Float = 0.8f) = Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.35f to Color.Transparent, 1f to Color.Black.copy(alpha = alpha))))
+
+@Composable
+private fun Credit(name: String, role: String, action: String? = null, onClick: () -> Unit = {}) = Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Column(Modifier.weight(1f).padding(end = 12.dp)) {
+        Text(name, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+        Text(role, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    if (action != null) OutlinedButton(onClick, contentPadding = PaddingValues(horizontal = 14.dp)) { Text(action, color = MaterialTheme.colorScheme.onSurface) }
+}
+
+@Composable
+private fun AboutArtist(song: Song, artist: String, songs: Int, links: PlayerLinks, visible: Boolean) {
+    var page by remember(artist) { mutableStateOf<ArtistPage>(ArtistPage.Loading) }
+    val online = rememberOnline()
+    LaunchedEffect(artist, visible, online) { if (visible && page !is ArtistPage.Found) page = links.artistPage(artist) }
+    val soft = MaterialTheme.colorScheme.onSurfaceVariant
+    Surface({ links.onArtist(artist) }, Modifier.fillMaxWidth(), shape = shape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Column {
+            Box(Modifier.fillMaxWidth().aspectRatio(1.6f)) {
+                Artwork(song.artworkPath, song.albumKeyOrTitle(), Modifier.fillMaxSize(), RoundedCornerShape(0.dp), iconSize = 64.dp)
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.7f), 0.5f to Color.Transparent)))
+                Text("Sobre o artista", Modifier.padding(16.dp), color = Color.White, style = MaterialTheme.typography.titleMedium)
+            }
+            Column(Modifier.padding(16.dp)) {
+                Text(artist, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge)
+                Text("${songCount(songs)} na sua biblioteca", Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodyMedium, color = soft)
+                val bio = when (val p = page) {
+                    is ArtistPage.Found -> p.info.text
+                    ArtistPage.Loading -> "Procurando a biografia…"
+                    ArtistPage.Offline -> "A biografia aparece quando houver internet."
+                    ArtistPage.NotFound -> null
+                }
+                if (bio != null) Text(bio, Modifier.padding(top = 12.dp), maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = soft)
+                Text(if (page is ArtistPage.Found) "Veja mais" else "Ver músicas", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelLarge)
+            }
+        }
+    }
+}

@@ -1,7 +1,9 @@
 package com.adrielmusic.app.ui
 
 import androidx.compose.material.icons.rounded.Category
+import androidx.compose.material.icons.rounded.Language
 import com.adrielmusic.app.data.Genre
+import com.adrielmusic.app.data.Language
 import com.adrielmusic.app.ui.screens.TrimScreen
 import com.adrielmusic.app.ui.screens.GoalsScreen
 import com.adrielmusic.app.ui.screens.RestoredDialog
@@ -55,6 +57,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -93,6 +96,7 @@ import com.adrielmusic.app.ui.screens.LibraryScreen
 import com.adrielmusic.app.ui.screens.MiniPlayer
 import com.adrielmusic.app.ui.screens.OnlineScreen
 import com.adrielmusic.app.ui.screens.PickSongsScreen
+import com.adrielmusic.app.ui.screens.PlayerLinks
 import com.adrielmusic.app.ui.screens.PlayerScreen
 import com.adrielmusic.app.ui.screens.PlaylistsScreen
 import com.adrielmusic.app.ui.screens.RetrospectiveScreen
@@ -168,6 +172,7 @@ fun AppRoot(
     var missing by remember { mutableStateOf<List<Song>?>(null) }
     var editingSong by rememberSaveable { mutableStateOf<Long?>(null) }
     var choosingGenre by remember { mutableStateOf<List<Song>?>(null) }
+    var choosingLanguage by remember { mutableStateOf<List<Song>?>(null) }
     var showTv by rememberSaveable { mutableStateOf(false) }
     val tvName by vm.tvName.collectAsStateWithLifecycle()
     val goals by vm.goals.collectAsStateWithLifecycle()
@@ -186,6 +191,7 @@ fun AppRoot(
     fun openArtist(name: String) = nav.navigate("artist?name=${Uri.encode(name)}")
     fun openArtistOf(song: Song) = openArtist(mainArtist(song.artist) { name -> library.artists.any { it.name.equals(name, ignoreCase = true) } })
     fun openAlbum(key: String) = nav.navigate("album?key=${Uri.encode(key)}")
+    fun openLanguage(tag: String) = nav.navigate("language?tag=${Uri.encode(tag)}")
     fun openGenre(name: String) = nav.navigate("genre?name=${Uri.encode(name)}")
     fun openOnline(query: String) = nav.navigate("online?q=${Uri.encode(query)}")
     fun openWeb(query: String) = nav.navigate("web?q=${Uri.encode(query)}")
@@ -240,7 +246,7 @@ fun AppRoot(
                     LibraryScreen(
                         library, playlists, libraryFilter, settings.sort, actions(), { libraryFilter = it }, { s -> vm.updateSettings { it.copy(sort = s) } },
                         importActions.scanDevice, importActions.pickFiles, { showImport = true }, { nav.navigate("search") },
-                        { newPlaylistWith = emptyList() }, { nav.navigate("playlist/$it") }, { openArtist(it.name) }, { openAlbum(it.key) }, { openGenre(it.name) },
+                        { newPlaylistWith = emptyList() }, { nav.navigate("playlist/$it") }, { openArtist(it.name) }, { openAlbum(it.key) }, { openGenre(it.name) }, { openLanguage(it.tag) },
                     )
                 }
                 composable(Tab.PLAYLISTS.route) {
@@ -272,7 +278,7 @@ fun AppRoot(
                     SettingsScreen(
                         settings, library.songs.size, library.songs.count { it.isOnlyCopy }, vm::updateSettings, importActions.pickFiles,
                         importActions.scanDevice, { vm.findMissing { missing = it } }, { vm.removeSongs(library.songs) }, vm::clearListening,
-                        { showEqualizer = true }, { nav.navigate("duplicates") }, { nav.navigate("backup") }, { showTv = true }, computersOn, { nav.navigate("computer") }, karaokeReady.size, karaokeReady.values.sum(), vm.karaoke::deleteAll, nav::navigateUp,
+                        { showEqualizer = true }, { nav.navigate("duplicates") }, { nav.navigate("backup") }, { showTv = true }, computersOn, { nav.navigate("computer") }, karaokeReady.size, karaokeReady.values.sum(), vm.karaoke::deleteAll, { vm.say("Este celular não permite janelas sobre outros apps.") }, nav::navigateUp,
                     )
                 }
                 composable("backup") {
@@ -295,7 +301,7 @@ fun AppRoot(
                     DuplicatesScreen(library.songs, missingIds, nav::navigateUp, { vm.playAll(listOf(it), false) }, vm::keepOnly)
                 }
                 composable("search") {
-                    SearchScreen(library, actions(), nav::navigateUp, { openArtist(it.name) }, { openAlbum(it.key) }, { openGenre(it.name) }, ::openOnline, ::openWeb, { spotifyAddress = it })
+                    SearchScreen(library, actions(), nav::navigateUp, { openArtist(it.name) }, { openAlbum(it.key) }, { openGenre(it.name) }, { openLanguage(it.tag) }, ::openOnline, ::openWeb, { spotifyAddress = it })
                 }
                 composable("online?q={q}", listOf(navArgument("q") { type = NavType.StringType; defaultValue = "" })) { entry ->
                     OnlineScreen(entry.arguments?.getString("q").orEmpty(), vm, library, downloads, nav::navigateUp, ::openWeb)
@@ -334,9 +340,14 @@ fun AppRoot(
                     // As que ele divide com outros artistas ficam no fim.
                     val shared = remember(library.songs, name) { songsWithArtist(library.songs, name) - own.toSet() }
                     val songs = own + shared
+                    var page by remember(name) { mutableStateOf<ArtistPage>(ArtistPage.Loading) }
+                    var tries by remember(name) { mutableIntStateOf(0) }
+                    val online = rememberOnline()
+                    LaunchedEffect(name, tries, online) { if (name.isNotBlank() && page !is ArtistPage.Found) page = vm.artistPage(name) }
                     DetailScreen(
                         artist?.displayName ?: name, songCount(songs.size) + if (shared.isNotEmpty() && own.isNotEmpty()) "\n${shared.size} com outros artistas" else "",
                         artist?.artworkPath ?: songs.firstNotNullOfOrNull { it.artworkPath }, Icons.Rounded.Person, songs, actions(), nav::navigateUp, roundArt = true,
+                        about = if (name.isBlank()) null else ({ ArtistAbout(page) { page = ArtistPage.Loading; tries++ } }),
                     )
                 }
                 composable("genre?name={name}", listOf(navArgument("name") { type = NavType.StringType; defaultValue = "" })) { entry ->
@@ -347,6 +358,15 @@ fun AppRoot(
                         emptyText = if (name.isEmpty()) "Todas as suas músicas têm gênero." else "Nenhuma música deste gênero.",
                         menuItems = if (genre.songs.isEmpty()) emptyList() else listOf((if (name.isEmpty()) "Escolher o gênero de todas" else "Trocar o gênero de todas") to { choosingGenre = genre.songs }),
                         onAddSongs = if (name.isEmpty()) null else ({ nav.navigate("genre/add?name=${Uri.encode(name)}") }),
+                    )
+                }
+                composable("language?tag={tag}", listOf(navArgument("tag") { type = NavType.StringType; defaultValue = "" })) { entry ->
+                    val tag = entry.arguments?.getString("tag").orEmpty()
+                    val language = library.languages.firstOrNull { it.tag == tag } ?: Language(tag, emptyList())
+                    DetailScreen(
+                        language.name, songCount(language.songs.size) + vm.waitingLanguage(language.songs).let { if (it == 0) "" else "\nO app ainda procura o idioma de $it" }, language.artworkPath, Icons.Rounded.Language, language.songs, actions(), nav::navigateUp,
+                        emptyText = if (tag.isEmpty()) "Todas as suas músicas têm idioma." else "Nenhuma música neste idioma.",
+                        menuItems = if (language.songs.isEmpty()) emptyList() else listOf((if (tag.isEmpty()) "Escolher o idioma de todas" else "Trocar o idioma de todas") to { choosingLanguage = language.songs }),
                     )
                 }
                 composable("genre/add?name={name}", listOf(navArgument("name") { type = NavType.StringType; defaultValue = "" })) { entry ->
@@ -396,6 +416,10 @@ fun AppRoot(
                     { song -> choosePlaylistFor = listOf(song) },
                     { song -> menu = MenuTarget(song, fromPlayer = true) }, vm::lyrics, vm::setLyricsOffset, settings.liveLyrics,
                     settings.translateLyrics, { on -> vm.updateSettings { it.copy(translateLyrics = on) } }, vm::translateLyrics, ::share, { sharing = it }, vm.karaoke, vm::say,
+                    PlayerLinks(
+                        library, vm::artistPage, { name -> setShowPlayer(false); openArtist(name) }, { key -> setShowPlayer(false); openAlbum(key) },
+                        { name -> setShowPlayer(false); openGenre(name) }, { tag -> setShowPlayer(false); openLanguage(tag) }, { showTv = true },
+                    ),
                 )
             } }
         }
@@ -410,7 +434,7 @@ fun AppRoot(
         SongMenu(
             target.copy(song = library.byId[target.song.id] ?: target.song), vm, { menu = null }, { choosePlaylistFor = listOf(it) },
             { setShowPlayer(false); openArtistOf(it) }, { setShowPlayer(false); openAlbum(it.albumKey) }, { removing = listOf(it) },
-            ::share, { showSleep = true }, { showEqualizer = true }, { editingSong = it.id }, { choosingGenre = listOf(it) },
+            ::share, { showSleep = true }, { showEqualizer = true }, { editingSong = it.id }, { choosingGenre = listOf(it) }, { choosingLanguage = listOf(it) },
             { if (it.id in missingIds) unavailable = it else { setShowPlayer(false); nav.navigate("trim/${it.id}") } }, { showTv = true },
         )
     }
@@ -439,6 +463,7 @@ fun AppRoot(
         val others = remember(song.id, library) { if (song.album.isBlank()) emptyList() else library.songs.filter { it.id != song.id && it.albumKey == song.albumKey } }
         EditSongDialog(song, others, { editingSong = null }) { edit, more -> vm.editSong(song, edit, more) }
     }
+    choosingLanguage?.let { songs -> LanguageDialog(songs, library.languages.map { it.tag }, { choosingLanguage = null }) { vm.setLanguage(songs, it) } }
     choosingGenre?.let { songs -> GenreDialog(songs, library.genres.map { it.name }, { choosingGenre = null }) { vm.setGenre(songs, it) } }
     if (showTv) TvSheet(tvName, settings.tvLayout, { on -> vm.updateSettings { it.copy(tvLayout = on) } }, vm::say) { showTv = false }
     backupWork?.let { BackupProgress(it.label, it.progress) }

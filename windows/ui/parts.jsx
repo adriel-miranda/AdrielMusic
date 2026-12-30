@@ -2,10 +2,10 @@ import { useSignal } from '@preact/signals'
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'preact/hooks'
 import { placeholder } from './colors.js'
 import { ICONS } from './icons.js'
-import { albumOf, artistOf, formatTime, GENRES, typedGenre, mainArtist, seedOf, songCount } from './library.js'
+import { albumOf, artistOf, formatTime, GENRES, LANGUAGES, ROCK_STYLES, languageName, searchable, videoUrl, typedGenre, mainArtist, seedOf, songCount } from './library.js'
 import { AVATARS } from './listening.js'
 import { current, enqueue, playing, playNext, playSongs } from './player.js'
-import { addToPlaylist, coverUrl, createPlaylist, dialog, go, hasGenres, library, menu, playerColors, removeFromPlaylist, say, setFavorite, setGenre, settings } from './state.js'
+import { addToPlaylist, coverUrl, createPlaylist, dialog, go, hasGenres, hasLanguages, library, menu, playerColors, removeFromPlaylist, say, setFavorite, setGenre, setLanguage, settings } from './state.js'
 
 export const Icon = ({ name, size = 24, class: c = '' }) =>
   <svg class={`icon ${c}`} width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" dangerouslySetInnerHTML={{ __html: ICONS[name] }} />
@@ -100,6 +100,8 @@ export function openSongMenu(event, song, playlist) {
     song.artist.trim() && { icon: 'person', label: 'Ir para o artista', run: () => goToArtist(song) },
     known && { icon: 'album', label: 'Ir para o álbum', run: () => goToAlbum(song) },
     hasGenres.value && { icon: 'category', label: song.genre ? `Gênero: ${song.genre}` : 'Escolher o gênero', run: () => { dialog.value = { kind: 'genre', songs: [song] } } },
+    hasLanguages.value && { icon: 'language', label: song.language ? `Idioma: ${languageName(song.language)}` : 'Escolher o idioma', run: () => { dialog.value = { kind: 'language', songs: [song] } } },
+    { icon: 'smart_display', label: 'Ver clipe no YouTube', run: () => window.open(videoUrl(song)) },
     playlist && { icon: 'delete', label: 'Tirar desta playlist', run: () => removeFromPlaylist(playlist, song) },
   ].filter(Boolean) }
 }
@@ -196,11 +198,29 @@ export function GenreDialog({ songs }) {
   const existing = library.value.genres.map(g => g.name).filter(Boolean), before = new Set(songs.map(s => s.genre)).size === 1 ? songs[0].genre : ''
   const chosen = useSignal(before), other = useSignal(''), result = other.value.trim() ? typedGenre(other.value, existing) : chosen.value
   const save = e => { e.preventDefault(); closeDialog(); setGenre(songs, result) }
+  const chip = g => <button type="button" key={g} class={`chip ${g === result ? 'on' : ''}`} aria-pressed={g === result} onClick={() => { other.value = ''; chosen.value = chosen.value === g ? '' : g }}>{g}</button>
   return <Window title="Gênero" onClose={closeDialog}>
     <form onSubmit={save}>
       <p>{songs.length === 1 ? `Qual é o gênero de “${songs[0].title}”?` : `O gênero escolhido vale para ${songCount(songs.length)}.`}</p>
-      <div class="chips genre-chips" role="group" aria-label="Gêneros">{[...new Set([...existing, ...GENRES])].map(g => <button type="button" key={g} class={`chip ${g === result ? 'on' : ''}`} aria-pressed={g === result} onClick={() => { other.value = ''; chosen.value = chosen.value === g ? '' : g }}>{g}</button>)}</div>
+      <div class="genre-chips">
+        <div class="chips" role="group" aria-label="Gêneros">{[...new Set([...existing.filter(g => !ROCK_STYLES.includes(g)), ...GENRES])].map(chip)}</div>
+        <h3>Variações do rock</h3>
+        <div class="chips" role="group" aria-label="Variações do rock">{ROCK_STYLES.map(chip)}</div>
+      </div>
       <div class="new-playlist"><input type="text" maxLength={40} placeholder="Escrever outro" aria-label="Escrever outro gênero" value={other} onInput={e => { other.value = e.currentTarget.value }} /><button class="button" disabled={result === before && songs.length === 1}>Salvar</button></div>
+    </form>
+  </Window>
+}
+
+export function LanguageDialog({ songs }) {
+  const before = new Set(songs.map(s => s.language)).size === 1 ? songs[0].language : '', chosen = useSignal(before), query = useSignal('')
+  const options = [...new Set([...library.value.languages.map(l => l.tag).filter(Boolean), ...LANGUAGES])].filter(t => searchable(languageName(t)).includes(searchable(query.value.trim())))
+  const save = e => { e.preventDefault(); closeDialog(); setLanguage(songs, chosen.value) }
+  return <Window title="Idioma" onClose={closeDialog}>
+    <form onSubmit={save}>
+      <p>{songs.length === 1 ? `Em que idioma “${songs[0].title}” é cantada?` : `O idioma escolhido vale para ${songCount(songs.length)}.`}</p>
+      <div class="genre-chips"><div class="chips" role="group" aria-label="Idiomas">{options.map(t => <button type="button" key={t} class={`chip ${t === chosen.value ? 'on' : ''}`} aria-pressed={t === chosen.value} onClick={() => { chosen.value = chosen.value === t ? '' : t }}>{languageName(t)}</button>)}{!options.length && <p class="soft">Nenhum idioma com esse nome.</p>}</div></div>
+      <div class="new-playlist"><input type="text" maxLength={40} placeholder="Procurar idioma" aria-label="Procurar idioma" value={query} onInput={e => { query.value = e.currentTarget.value }} /><button class="button" disabled={chosen.value === before && songs.length === 1}>Salvar</button></div>
     </form>
   </Window>
 }

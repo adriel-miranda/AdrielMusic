@@ -52,7 +52,7 @@ class ScreensTest {
     @get:Rule(order = 0) val noPlaybackService = object : ExternalResource() {
         override fun before() = shadowOf(ApplicationProvider.getApplicationContext<Application>())
             .declareActionUnbindable("androidx.media3.session.MediaSessionService")
-            .also { ApplicationProvider.getApplicationContext<AdrielMusicApp>().settings.update { it.copy(findGenres = false) } }
+            .also { ApplicationProvider.getApplicationContext<AdrielMusicApp>().settings.update { it.copy(findGenres = false, findLanguages = false) } }
     }
     @get:Rule(order = 1) val rule = createAndroidComposeRule<MainActivity>()
 
@@ -79,8 +79,8 @@ class ScreensTest {
         list().performScrollToNode(hasText("Adicionadas recentemente"))
 
         rule.onNodeWithContentDescription("Pesquisar").performClick()
-        waitFor("Música, artista, álbum ou gênero")
-        rule.onNodeWithText("Música, artista, álbum ou gênero").performTextInput("coracao")
+        waitFor("Música, artista, gênero ou idioma")
+        rule.onNodeWithText("Música, artista, gênero ou idioma").performTextInput("coracao")
         waitFor("Coração Elétrico")
         rule.onNodeWithText("Maré Alta").assertDoesNotExist()
         // A pesquisa também leva ao catálogo gratuito e ao Google.
@@ -140,7 +140,7 @@ class ScreensTest {
         rule.onNodeWithText("Gêneros").performSemanticsAction(SemanticsActions.OnClick)
         waitFor("2 músicas")
         rule.onNodeWithContentDescription("Pesquisar").performClick()
-        rule.onNodeWithText("Música, artista, álbum ou gênero").performTextInput("hip hop")
+        rule.onNodeWithText("Música, artista, gênero ou idioma").performTextInput("hip hop")
         waitFor("Rap")
         for (title in listOf("Coração Elétrico", "Maré Alta")) list().performScrollToNode(hasText(title))
         rule.onNodeWithContentDescription("Voltar").performClick()

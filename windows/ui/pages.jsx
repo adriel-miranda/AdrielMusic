@@ -1,10 +1,10 @@
 import { useSignal } from '@preact/signals'
 import { useEffect } from 'preact/hooks'
-import { formatLong, formatNumber, genreName, mainArtist, plays, search, SORTS, songCount, songsWithArtist, artistOf, seedOf, UNKNOWN_ARTIST } from './library.js'
+import { formatLong, formatNumber, genreName, languageName, mainArtist, plays, search, SORTS, songCount, songsWithArtist, artistOf, seedOf, UNKNOWN_ARTIST } from './library.js'
 import { AVATARS, bestOf, comparison, dateOf, datesOf, DAY_PARTS, dayLabel, dayName, endOf, MONTHS, SPANS, titleOf, todayNumber, UNLOCKED, weekRange, yearStart } from './listening.js'
 import { Artwork, Avatar, Chips, Empty, Icon, IconButton, SongList } from './parts.jsx'
 import { current, enqueue, playAll, playing, playNext, playSongs, resume } from './player.js'
-import { achievements, createPlaylist, dialog, go, hasGenres, history, library, loadListens, menu, online, phone, route, say, setting, settings, update } from './state.js'
+import { achievements, createPlaylist, dialog, go, hasGenres, hasLanguages, history, library, loadListens, menu, online, phone, route, say, setting, settings, update } from './state.js'
 import { Settings } from './settings.jsx'
 
 const capital = text => text[0].toUpperCase() + text.slice(1)
@@ -65,7 +65,8 @@ function Home() {
 
 // ---- Biblioteca ---------------------------------------------------------------------------------
 
-const TABS = [['songs', 'Músicas'], ['playlists', 'Playlists'], ['artists', 'Artistas'], ['albums', 'Álbuns'], ['genres', 'Gêneros'], ['favorites', 'Favoritas'], ['recent', 'Recentes']]
+const LanguageCard = ({ l }) => <Card cover={l.cover} seed={l.name} icon="language" title={l.name} detail={songCount(l.songs.length)} onClick={() => go('language', { key: l.tag })} onPlay={() => playAll(l.songs, true)} />
+const TABS = [['songs', 'Músicas'], ['playlists', 'Playlists'], ['artists', 'Artistas'], ['albums', 'Álbuns'], ['genres', 'Gêneros'], ['languages', 'Idiomas'], ['favorites', 'Favoritas'], ['recent', 'Recentes']]
 
 const PlayBar = ({ songs, children }) => <div class="play-bar">{children}<span class="space" />
   <IconButton icon="shuffle" label="Tocar no aleatório" class="accent" onClick={() => playAll(songs, true)} />
@@ -84,13 +85,14 @@ function Library() {
   const l = library.value, tab = route.value.tab ?? 'songs'
   return <>
     <h1>Biblioteca</h1>
-    <Chips label="Mostrar" options={hasGenres.value ? TABS : TABS.filter(t => t[0] !== 'genres')} value={tab} onSelect={t => { route.value = { page: 'library', tab: t } }} />
+    <Chips label="Mostrar" options={TABS.filter(t => t[0] === 'genres' ? hasGenres.value : t[0] === 'languages' ? hasLanguages.value : true)} value={tab} onSelect={t => { route.value = { page: 'library', tab: t } }} />
     {tab === 'songs' && <><PlayBar songs={l.songs}><SortButton /><span class="soft">{songCount(l.songs.length)}</span></PlayBar><SongList songs={l.songs} /></>}
     {tab === 'recent' && <><PlayBar songs={l.recentlyAdded}><span class="soft">Últimas adicionadas</span></PlayBar><SongList songs={l.recentlyAdded} /></>}
     {tab === 'favorites' && (l.favorites.length ? <><PlayBar songs={l.favorites}><span class="soft">{songCount(l.favorites.length)}</span></PlayBar><SongList songs={l.favorites} /></> : <Empty icon="favorite" title="Nenhuma favorita ainda" text="Clique no coração de uma música para guardá-la aqui." />)}
     {tab === 'playlists' && <Playlists />}
     {tab === 'artists' && <div class="grid">{l.artists.map(a => <ArtistCard key={a.key} a={a} />)}</div>}
     {tab === 'genres' && <div class="grid">{l.genres.map(g => <GenreCard key={g.name} g={g} />)}</div>}
+    {tab === 'languages' && <div class="grid">{l.languages.map(x => <LanguageCard key={x.tag} l={x} />)}</div>}
     {tab === 'albums' && <div class="grid">{l.albums.map(a => <AlbumCard key={a.key} a={a} />)}</div>}
   </>
 }
@@ -106,13 +108,14 @@ function Playlists() {
   </>
 }
 
-function Detail({ kind, title, detail, cover, icon, round, songs, playlist, empty, genre }) {
+function Detail({ kind, title, detail, cover, icon, round, songs, playlist, empty, genre, language }) {
   const more = e => {
     const box = e.currentTarget.getBoundingClientRect()
     menu.value = { x: box.left, y: box.bottom, items: [
       { icon: 'skip_next', label: 'Tocar a seguir', run: () => playNext(songs) }, { icon: 'queue_music', label: 'Adicionar à fila', run: () => enqueue(songs) },
       { icon: 'playlist_add', label: 'Adicionar a uma playlist', run: () => { dialog.value = { kind: 'playlists', songs } } },
       ...(genre !== undefined ? [{ icon: 'category', label: genre ? 'Trocar o gênero de todas' : 'Escolher o gênero de todas', run: () => { dialog.value = { kind: 'genre', songs } } }] : []),
+      ...(language !== undefined ? [{ icon: 'language', label: language ? 'Trocar o idioma de todas' : 'Escolher o idioma de todas', run: () => { dialog.value = { kind: 'language', songs } } }] : []),
     ] }
   }
   return <>
@@ -141,6 +144,10 @@ function Genre() {
   const { key } = route.value, g = library.value.genres.find(x => x.name === key)
   return g ? <Detail kind="Gênero" title={genreName(g.name)} detail={length(g.songs)} cover={g.cover} icon="category" songs={g.songs} genre={g.name} /> : <Empty icon="category" title={genreName(key)} text={key ? 'Nenhuma música deste gênero.' : 'Todas as suas músicas têm gênero.'} />
 }
+function Language() {
+  const { key } = route.value, l = library.value.languages.find(x => x.tag === key)
+  return l ? <Detail kind="Idioma" title={l.name} detail={length(l.songs)} cover={l.cover} icon="language" songs={l.songs} language={l.tag} /> : <Empty icon="language" title={languageName(key)} text={key ? 'Nenhuma música neste idioma.' : 'Todas as suas músicas têm idioma.'} />
+}
 function Playlist() {
   const p = library.value.playlists.find(x => x.id === route.value.id)
   return p ? <Detail kind="Playlist" title={p.name} detail={p.songs.length ? length(p.songs) : songCount(0)} cover={p.cover} icon="queue_music" songs={p.songs} playlist={p} empty="Esta playlist está vazia. Clique com o botão direito em uma música para adicioná-la." /> : <Gone />
@@ -151,10 +158,11 @@ function Playlist() {
 function Search() {
   const { query } = route.value, r = search(library.value, query)
   if (!r) return null
-  if (!r.songs.length && !r.artists.length && !r.albums.length && !r.playlists.length && !r.genres.length) return <Empty icon="search" title={`Nenhum resultado para “${query.trim()}”`} text="Procure pelo nome da música, do artista, do álbum ou pelo gênero." />
+  if (!r.songs.length && !r.artists.length && !r.albums.length && !r.playlists.length && !r.genres.length && !r.languages.length) return <Empty icon="search" title={`Nenhum resultado para “${query.trim()}”`} text="Procure pelo nome da música, do artista, do álbum, pelo gênero ou pelo idioma." />
   // Em blocos baixos, para as músicas encontradas já aparecerem na tela.
   const tiles = [
     ...r.genres.slice(0, 6).map(g => ({ kind: 'Gênero', name: g.name, cover: g.cover, icon: 'category', run: () => go('genre', { key: g.name }) })),
+    ...r.languages.slice(0, 6).map(l => ({ kind: 'Idioma', name: l.name, cover: l.cover, icon: 'language', run: () => go('language', { key: l.tag }) })),
     ...r.artists.slice(0, 6).map(a => ({ kind: 'Artista', name: a.name, cover: a.cover, icon: 'person', round: true, run: () => go('artist', { key: a.key }) })),
     ...r.albums.slice(0, 6).map(a => ({ kind: 'Álbum', name: a.name, cover: a.cover, icon: 'album', run: () => go('album', { key: a.key }) })),
     ...r.playlists.slice(0, 6).map(p => ({ kind: 'Playlist', name: p.name, cover: p.cover, icon: 'queue_music', run: () => go('playlist', { id: p.id }) })),
@@ -362,7 +370,7 @@ function Goals() {
   </>
 }
 
-const PAGES = { home: Home, library: Library, album: Album, artist: Artist, genre: Genre, playlist: Playlist, search: Search, stats: Stats, year: Year, goals: Goals, settings: Settings }
+const PAGES = { home: Home, library: Library, album: Album, artist: Artist, genre: Genre, language: Language, playlist: Playlist, search: Search, stats: Stats, year: Year, goals: Goals, settings: Settings }
 
 export function Page() {
   const l = library.value, r = route.value

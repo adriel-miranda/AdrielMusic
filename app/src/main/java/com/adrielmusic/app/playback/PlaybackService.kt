@@ -25,6 +25,7 @@ import com.adrielmusic.app.MainActivity
 import com.adrielmusic.app.data.Listen
 import com.adrielmusic.app.data.SavedQueue
 import com.adrielmusic.app.data.Song
+import com.adrielmusic.app.floating.FloatingPlayer
 import com.adrielmusic.app.widget.PlayerWidget
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CoroutineScope
@@ -64,6 +65,7 @@ class PlaybackService : MediaSessionService() {
     private lateinit var mixer: Mixer
     private val loudness by lazy { Loudness(this, app.repository.dao) }
     private var levelJob: Job? = null
+    private lateinit var floating: FloatingPlayer
     private val durationMs get() = player.duration.coerceAtLeast(0)
 
     override fun onCreate() {
@@ -79,6 +81,7 @@ class PlaybackService : MediaSessionService() {
         player.addListener(listener)
         mixer = Mixer(this, player, eq, app.karaoke.voice, app.sleepTimer, scope)
         player.addListener(mixer)
+        floating = FloatingPlayer(this, player, scope)
         scope.launch { app.sleepTimer.state.collect { player.pauseAtEndOfMediaItems = it == SleepTimer.EndOfSong } }
         scope.launch { app.settings.settings.map { it.evenVolume }.distinctUntilChanged().collect { updateLevel() } }
 
@@ -120,6 +123,7 @@ class PlaybackService : MediaSessionService() {
     override fun onDestroy() {
         savePosition()
         listens.onPlaying(false, durationMs)
+        floating.release()
         scope.cancel()
         mixer.release()
         updateWidget(stopped = true)

@@ -1,7 +1,7 @@
 import { computed, useComputed, useSignal } from '@preact/signals'
 import { useEffect, useLayoutEffect, useRef } from 'preact/hooks'
 import { cssColors, hex, readableOn } from './colors.js'
-import { albumOf, artistOf, formatTime, seedOf } from './library.js'
+import { albumOf, artistOf, formatTime, seedOf, videoUrl } from './library.js'
 import { line, lines, load, lyrics, setOffset, shift, toggleTranslation, translate, translation, verses } from './lyrics-state.js'
 import { Artwork, Bars, Chips, Heart, Icon, IconButton, Slider, goToArtist, openSongMenu } from './parts.jsx'
 import { current, cycleRepeat, duration, mono, moveInQueue, next, playAt, playing, position, prepareKaraoke, preparing, previous, queue, removeFromQueue, seek, setVolume, sleep, toggle, toggleMute, toggleShuffle, waiting } from './player.js'
@@ -150,7 +150,7 @@ export function NowPlaying() {
       <section class="now-left">
         <Artwork cover={song.cover} seed={seedOf(song)} class={`now-cover ${playing.value ? 'playing' : ''}`} />
         {settings.value.effects && <Bars active={playing.value && !waiting.value} class="now-bars" />}
-        <div class="now-title"><span class="song-text"><h1>{song.title}</h1><button type="button" class="soft" title="Ver as músicas do artista" disabled={!song.artist.trim()} onClick={() => { close(); goToArtist(song) }}>{artistOf(song)}</button></span><IconButton icon="playlist_add" size={28} label="Adicionar a uma playlist" onClick={() => { dialog.value = { kind: 'playlists', songs: [song] } }} /><Heart song={song} size={28} /></div>
+        <div class="now-title"><span class="song-text"><h1>{song.title}</h1><button type="button" class="soft" title="Ver as músicas do artista" disabled={!song.artist.trim()} onClick={() => { close(); goToArtist(song) }}>{artistOf(song)}</button><button type="button" class="video" onClick={() => window.open(videoUrl(song))}><Icon name="smart_display" size={18} />Ver clipe no YouTube</button></span><IconButton icon="playlist_add" size={28} label="Adicionar a uma playlist" onClick={() => { dialog.value = { kind: 'playlists', songs: [song] } }} /><Heart song={song} size={28} /></div>
         <Progress /><Buttons big /><Volume />
       </section>
       <section class="now-right"><Chips label="Painel" options={[['lyrics', 'Letra'], ['queue', 'Fila']]} value={screens.panel.value} onSelect={p => { screens.panel.value = p }} />{screens.panel.value === 'lyrics' ? <Lyrics /> : <QueueList />}</section>

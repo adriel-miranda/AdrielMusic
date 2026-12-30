@@ -329,6 +329,8 @@ button.period-line:hover { background: var(--layer4); }
 .now-bars { width: 100%; height: 34px; opacity: 0.85; }
 .now-title { display: flex; align-items: center; gap: 4px; }
 .now-title h1 { font-size: 24px; }
+.now-title .video { display: inline-flex; align-items: center; gap: 6px; padding: 4px 0; border: 0; background: none; color: var(--primary); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.now-title .video:hover { text-decoration: underline; }
 .now-title p { font-size: 16px; }
 .now-title .icon-button:not(.on) { color: var(--text); }
 .now-left .volume { max-width: none; }
@@ -423,7 +425,9 @@ button.period-line:hover { background: var(--layer4); }
 .character li .title { margin: 4px 0 2px; white-space: normal; font-size: 13px; }
 .character li.later .title { color: var(--soft); }
 .genre-stat { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); align-items: center; gap: 18px 34px; width: 100%; }
-.genre-chips { flex-wrap: wrap; max-height: 300px; margin: 12px 0 16px; padding: 2px; overflow-y: auto; }
+.genre-chips { max-height: min(300px, 40vh); margin: 12px 0 16px; padding: 2px; overflow-y: auto; }
+.genre-chips .chips { flex-wrap: wrap; padding: 0; }
+.genre-chips h3 { margin: 16px 0 10px; font-size: 14px; }
 .big-genre { font-size: 34px; }
 .big-genre ~ .day-parts { margin-top: 14px; }
 .stat.two { grid-column: span 2; }

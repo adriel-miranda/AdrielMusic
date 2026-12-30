@@ -10,6 +10,17 @@ object GenreState {
     const val CHOSEN = 3
 }
 
+/** O que ainda pode mudar em um gênero que o app encontrou. */
+object GenreHint {
+    const val NONE = 0
+    /** Palpite da IA, que ouviu a música. O gênero do artista, se aparecer, vale mais. */
+    const val GUESS = 1
+    /** A IA ouviu e não teve certeza. */
+    const val UNSURE = 2
+    /** Só "Rock" ou "Metal": falta procurar a variação, como nu metal. */
+    const val BROAD = 3
+}
+
 /** Um gênero da biblioteca; sem nome, reúne as músicas ainda sem gênero. */
 data class Genre(val name: String, val songs: List<Song>) {
     val displayName get() = name.ifBlank { NO_GENRE }
@@ -24,6 +35,36 @@ val GENRES = listOf(
     "Metal", "MPB", "Pagode", "Phonk", "Piseiro", "Pop", "Punk", "R&B", "Rap", "Reggae", "Reggaeton", "Rock", "Samba", "Sertanejo", "Soul", "Trap", "Trilha sonora",
 )
 
+/** As variações do rock, oferecidas à parte na escolha. */
+val ROCK_STYLES = listOf(
+    "Black metal", "Blues rock", "Britpop", "Death metal", "Deathcore", "Doom metal", "Emo", "Folk metal", "Folk rock", "Funk rock", "Garage rock", "Glam rock", "Grunge", "Hard rock", "Hardcore",
+    "Heavy metal", "Indie rock", "J-rock", "Metal alternativo", "Metal gótico", "Metal industrial", "Metal progressivo", "Metal sinfônico", "Metalcore", "Nu metal", "Pop punk", "Pop rock",
+    "Post-grunge", "Post-hardcore", "Post-punk", "Post-rock", "Power metal", "Rap metal", "Rap rock", "Rock alternativo", "Rock clássico", "Rock cristão", "Rock gótico", "Rock nacional",
+    "Rock progressivo", "Rock psicodélico", "Rock and roll", "Shoegaze", "Thrash metal", "Trap metal",
+)
+private val rockFamily = (ROCK_STYLES + listOf("Rock", "Metal", "Punk")).toHashSet()
+
+/** Diz pouco: vale procurar a variação. */
+internal fun isBroad(genre: String) = genre == "Rock" || genre == "Metal"
+
+/** Se [found] detalha [genre]: "Nu metal" detalha "Metal", mas "Pop" não. */
+internal fun refines(found: String, genre: String): Boolean =
+    found != genre && found in rockFamily && !isBroad(found) && (isBroad(genre) || genre == "Punk" || genre == "Gospel" && found == "Rock cristão")
+
+/** Como as variações do rock aparecem nos arquivos e no acervo. A ordem importa. */
+private val rockPhrases = listOf(
+    "Rock cristão" to "christian rock,christian metal,christian metalcore,christian hardcore,christian punk,rock cristao,metal cristao,rock gospel,gospel rock",
+    "Nu metal" to "nu metal,numetal,nu metalcore", "Rap metal" to "rap metal", "Trap metal" to "trap metal", "Rap rock" to "rap rock,rapcore,rock rap", "Metal alternativo" to "alternative metal,alt metal,metal alternativo",
+    "Metal progressivo" to "progressive metal,prog metal,metal progressivo", "Metal sinfônico" to "symphonic metal,metal sinfonico", "Metal gótico" to "gothic metal,goth metal,metal gotico",
+    "Metal industrial" to "industrial metal,metal industrial", "Black metal" to "black metal", "Death metal" to "death metal", "Thrash metal" to "thrash metal,speed metal", "Power metal" to "power metal",
+    "Doom metal" to "doom metal,sludge metal,stoner metal", "Folk metal" to "folk metal,viking metal", "Funk rock" to "funk rock,funk metal", "Glam rock" to "glam rock,glam metal,hair metal", "Heavy metal" to "heavy metal",
+    "Post-hardcore" to "post hardcore", "Post-grunge" to "post grunge", "Post-punk" to "post punk", "Post-rock" to "post rock", "Pop punk" to "pop punk,punk pop", "Punk" to "punk rock", "J-rock" to "j rock,jrock,japanese rock,visual kei",
+    "Rock alternativo" to "alternative rock,alternativerock,alt rock,rock alternativo", "Indie rock" to "indie rock,rock indie", "Pop rock" to "pop rock,poprock,rock pop,soft rock,piano rock",
+    "Hard rock" to "hard rock,hardrock,arena rock", "Rock clássico" to "classic rock,rock classico", "Rock progressivo" to "progressive rock,prog rock,art rock,symphonic rock,rock progressivo",
+    "Rock psicodélico" to "psychedelic rock,acid rock,rock psicodelico", "Rock gótico" to "gothic rock,goth rock,rock gotico", "Folk rock" to "folk rock", "Blues rock" to "blues rock", "Garage rock" to "garage rock",
+    "Rock and roll" to "rock and roll,rock n roll,rockabilly", "Rock nacional" to "rock nacional,brazilian rock,rock brasil,rock brasileiro", "Hardcore" to "hardcore punk,melodic hardcore",
+).flatMap { (name, list) -> list.split(',').map { " $it " to name } }
+
 /** Dizem o gênero em qualquer lugar do texto: "música sertaneja universitária", "samba rock". A ordem importa. */
 private val phrases = listOf(
     "soundtrack" to "Trilha sonora", "trilha sonora" to "Trilha sonora", "original score" to "Trilha sonora",
@@ -37,23 +78,37 @@ private val phrases = listOf(
     "drum and bass" to "Eletrônica", "drum n bass" to "Eletrônica", "hip hop" to "Rap", "big band" to "Jazz",
 )
 
-/** Em inglês, o gênero vem no fim: "funk rock" é rock e "rap metal" é metal. */
+/** Em inglês, o gênero vem no fim: "noise rock" é rock e "kawaii metal" é metal. */
 private val words = mapOf(
-    "Rock" to "rock grunge shoegaze emo britpop alternative alternativo alternativa", "Metal" to "metal metalcore deathcore djent thrash", "Punk" to "punk hardcore",
+    "Rock" to "rock alternative alternativo alternativa", "Metal" to "metal", "Punk" to "punk", "Grunge" to "grunge", "Shoegaze" to "shoegaze", "Britpop" to "britpop",
+    "Emo" to "emo emocore screamo", "Metalcore" to "metalcore", "Deathcore" to "deathcore", "Metal progressivo" to "djent", "Thrash metal" to "thrash", "Hardcore" to "hardcore",
     "Pop" to "pop synthpop electropop", "Rap" to "rap hiphop drill", "Trap" to "trap", "Soul" to "soul motown", "Funk" to "funk", "Blues" to "blues",
     "Jazz" to "jazz swing bebop", "Country" to "country americana bluegrass", "Folk" to "folk", "Indie" to "indie", "Reggae" to "reggae ska dub dancehall",
     "Latina" to "latin latino latina salsa bachata cumbia bolero tango flamenco mariachi", "Clássica" to "classical classica erudita orchestral opera baroque symphony",
     "Eletrônica" to "electronic electronica eletronica eletronico edm house techno trance dubstep dance eurodance electro ambient synthwave hardstyle disco rave",
 ).flatMap { (name, list) -> list.split(' ').map { it to name } }.toMap()
 
-private val known = GENRES.associateBy(::comparable)
+private val known = (GENRES + ROCK_STYLES).associateBy(::comparable)
 
 /** O gênero que as pessoas reconhecem em um texto como "Nu Metal", "Hip-Hop/Rap" ou "sertanejo universitário". */
 internal fun knownGenre(text: String): String? {
     val plain = comparable(text)
     known[plain]?.let { return it }
     val padded = " $plain "
+    rockPhrases.firstOrNull { it.first in padded }?.let { return it.second }
     return phrases.firstOrNull { " ${it.first} " in padded }?.second ?: plain.split(' ').asReversed().firstNotNullOfOrNull(words::get)
+}
+
+/**
+ * O gênero de um artista pelas marcas que ele recebeu. As variações do rock somam votos juntas, para a banda não virar pop
+ * por ter o rock dividido em muitas; entre elas, fica a mais votada, e "Rock" ou "Metal" só quando não há outra.
+ */
+internal fun mostVoted(votes: List<Pair<String, Int>>): String {
+    fun List<Pair<String, Int>>.sums(key: (String) -> String) = groupingBy { key(it.first) }.fold(0) { sum, vote -> sum + vote.second }
+    val family = votes.sums { if (it in rockFamily) "Rock" else it }.maxByOrNull { it.value }?.key ?: return ""
+    if (family != "Rock") return family
+    val rock = votes.filter { it.first in rockFamily }
+    return rock.filterNot { isBroad(it.first) }.ifEmpty { rock }.sums { it }.maxBy { it.value }.key
 }
 
 /** Os números do ID3, usados por arquivos antigos: "(17)" é rock. */
@@ -85,7 +140,7 @@ internal fun genreFromTag(tag: String): String {
 fun typedGenre(text: String, existing: Collection<String>): String {
     val name = text.trim().replace(Regex("\\s+"), " ").take(40)
     val plain = comparable(name)
-    return (existing + GENRES).firstOrNull { comparable(it) == plain } ?: name.replaceFirstChar(Char::uppercaseChar)
+    return (existing + GENRES + ROCK_STYLES).firstOrNull { comparable(it) == plain } ?: name.replaceFirstChar(Char::uppercaseChar)
 }
 
 /** O que faz uma música aparecer na pesquisa pelo gênero: "hip hop" acha as de rap, e "eletro" as eletrônicas. */
@@ -99,5 +154,7 @@ internal fun genreWords(genre: String): String = when (genre) {
     "Trilha sonora" -> "trilha sonora soundtrack"
     "MPB" -> "mpb musica popular brasileira"
     "Clássica" -> "classica musica classica"
+    // "Rock" acha todas as variações.
+    in rockFamily -> if (genre.contains("rock", ignoreCase = true)) genre else "$genre rock"
     else -> genre
 }

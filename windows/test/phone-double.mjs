@@ -15,7 +15,7 @@ export function wav(seconds, { tone = 220, voice = 0, rate = 22_050, mono = fals
   return out
 }
 
-export const song = (id, title, artist, more = {}) => ({ id, key: `k${id}`, title, artist, album: '', genre: '', albumArtist: '', track: 0, duration: 40_000, trimStart: 0, trimEnd: 0, cover: null, added: 1_000 * id, played: 0, favorite: 0, loud: null, karaoke: false, missing: false, ...more })
+export const song = (id, title, artist, more = {}) => ({ id, key: `k${id}`, title, artist, album: '', genre: '', language: '', albumArtist: '', track: 0, duration: 40_000, trimStart: 0, trimEnd: 0, cover: null, added: 1_000 * id, played: 0, favorite: 0, loud: null, karaoke: false, missing: false, ...more })
 
 export class PhoneDouble {
   code = '123456'; key = 'chave-de-teste'; pairing = true; requests = []; posts = []; listens = { listens: [], songs: [] }; lyrics = {}; covers = {}; files = {}; karaoke = {}; revision = 1; delay = 0; speed = 0; host = '127.0.0.1'; sockets = new Set()
@@ -85,6 +85,11 @@ export class PhoneDouble {
       case 'genre': {
         const chosen = this.library.songs.filter(s => body.songs.includes(s.id)), others = this.library.songs.filter(s => !s.genre && !chosen.includes(s) && chosen.some(c => c.artist === s.artist))
         for (const s of [...chosen, ...others]) s.genre = body.genre
+        this.changed(); return json({ others: others.map(s => s.id) })
+      }
+      case 'language': {
+        const chosen = this.library.songs.filter(s => body.songs.includes(s.id)), others = this.library.songs.filter(s => !s.language && !chosen.includes(s) && chosen.some(c => c.artist === s.artist))
+        for (const s of [...chosen, ...others]) s.language = body.language
         this.changed(); return json({ others: others.map(s => s.id) })
       }
       case 'playlists': { const p = { id: 100 + this.library.playlists.length, name: body.name, cover: null, songs: body.songs }; this.library.playlists.push(p); this.changed(); return json({ id: p.id }) }

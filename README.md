@@ -8,7 +8,7 @@ Reprodutor de músicas para Android que toca os arquivos do celular, sem interne
 <br><sub>Músicas, artistas, capas e letra das imagens são fictícios.</sub>
 </p>
 
-> **In English:** AdrielMusic is an offline-first Android music player written in Kotlin with Jetpack Compose, Media3 and Room. It features synced lyrics with on-device translation, karaoke mode with on-device vocal removal, a dedicated TV layout, crossfade, loudness normalization, a 5-band equalizer, listening stats, automatic genres, backups and a home screen widget. A Windows companion (Electron) plays the phone's library over the local network. The interface is in Brazilian Portuguese.
+> **In English:** AdrielMusic is an offline-first Android music player written in Kotlin with Jetpack Compose, Media3 and Room. It features synced lyrics with on-device translation, karaoke mode with on-device vocal removal, a dedicated TV layout, crossfade, loudness normalization, a 5-band equalizer, listening stats, automatic genres and languages, artist biographies, an optional floating mini player, backups and a home screen widget. A Windows companion (Electron) plays the phone's library over the local network. The interface is in Brazilian Portuguese.
 
 ## O que ele faz
 
@@ -18,7 +18,9 @@ Reprodutor de músicas para Android que toca os arquivos do celular, sem interne
 - **Som**: equalizador, transição suave, volume equilibrado, velocidade e timer para dormir.
 - **Tela própria para televisão**, com capa, letra e próximas músicas.
 - **Ouvir no computador**: um programa para Windows toca as músicas do celular pelo Wi-Fi de casa.
-- **Gêneros** descobertos sozinhos, pelo arquivo ou pelo artista.
+- **Gêneros e idiomas** descobertos sozinhos, com mais de 40 variações de rock e o palpite de uma IA que ouve a música no aparelho.
+- **Biografia do artista**, créditos e atalho para o clipe no próprio player.
+- **Mini player sobre outros apps**, opcional.
 - **Estatísticas** da semana, do mês e do ano, com retrospectiva anual.
 - **50 conquistas** e um personagem que evolui com elas, calculados no aparelho.
 - **Editar informações, cortar músicas e criar toques**, sem alterar o arquivo original.
@@ -98,9 +100,21 @@ Em **Playlists**, o botão **Importar lista** lê uma página HTML ou planilha C
 
 Cole o link de uma playlist, álbum ou música (ou use Compartilhar no Spotify). O app lê nomes, capa e a prévia oficial de 30 segundos na página pública e monta a playlist com o que já está no celular. **Nenhuma música é baixada.** A página pública mostra até 100 músicas por playlist; para listas maiores, exporte um CSV e use Importar lista.
 
+### O player
+
+A tela rola: capa, verso, título, controles e, abaixo, a prévia da letra, o artista com a biografia, os créditos e mais músicas parecidas da biblioteca (`ui/screens/PlayerScreen.kt`, `PlayerCards.kt`). Ao passar dos controles, uma barra com pausar e favoritar fica no alto.
+
+**Ver clipe no YouTube**, embaixo do nome da música, só aparece com internet. Abre no YouTube a pesquisa pelo artista e título; o app não baixa nada de lá (`online/MusicVideo.kt`).
+
+A biografia vem da Wikipédia, em português ou, se não houver, em inglês (`online/ArtistInfo.kt`), e fica guardada no celular. O app envia só o nome do artista, quando a página dele é aberta ou quando o player é rolado para baixo. Artistas pouco conhecidos podem não ter uma.
+
+### Mini player sobre outros apps
+
+Em **Configurações > Mini player sobre outros apps** (`floating/`). Com a música tocando e o app fora da tela, uma cápsula fica logo abaixo da barra de status, porque o Android não entrega a outro app os toques feitos sobre essa barra. Um toque abre o cartão com o tempo e os controles; arrastar a cápsula para cima a tira até o app ser aberto de novo. Some um minuto depois de pausar, com o celular deitado e em tela cheia. Precisa da autorização "Sobrepor a outros apps", que só pode ser dada nas configurações do Android. No Android 15 ou mais novo, um app instalado por APK pode ter de ser liberado antes em **Informações do app > ⋮ > Permitir configurações restritas**.
+
 ### Letras
 
-O player mostra o verso atual e o próximo enquanto a música toca; um toque abre a letra inteira, que rola sozinha. Tocar em um verso leva a música até ele, e **Adiantar/Atrasar letra** corrige a sincronia daquela música. As letras vêm do LRCLIB, pelo título e artista, e ficam guardadas para uso sem internet. Músicas sem os tempos no acervo mostram a letra parada. A busca automática pode ser desligada em Configurações.
+O player mostra o verso atual e o próximo, e um cartão embaixo com os versos em volta; um toque abre a letra inteira, que rola sozinha e tem botões discretos de anterior, pausar e próxima. Tocar em um verso leva a música até ele, e **Adiantar/Atrasar letra** corrige a sincronia daquela música. As letras vêm do LRCLIB, pelo título e artista, e ficam guardadas para uso sem internet. Músicas sem os tempos no acervo mostram a letra parada. A busca automática pode ser desligada em Configurações.
 
 O botão de traduzir, na tela da letra, mostra o português embaixo de cada verso. A tradução é feita no aparelho pelo Google ML Kit; o tradutor de cada idioma (cerca de 30 MB) é baixado uma vez, só depois de o usuário aceitar. O ML Kit envia ao Google dados técnicos de uso, sem a letra.
 
@@ -159,8 +173,17 @@ Cada música que entra na biblioteca recebe um gênero (`data/GenreFinder.kt`), 
 1. o que está gravado no arquivo;
 2. o que as outras músicas do mesmo artista têm, com preferência para o que a pessoa escolheu;
 3. o do artista no MusicBrainz ou, em "Gotye, Kimbra", o do primeiro. Se o acervo está ocupado, o app insiste com pausas enquanto está aberto e mostra em **Sem gênero** quantas músicas faltam. Só o nome do artista é enviado, e dá para desligar em **Configurações > Descobrir o gênero pela internet**.
+4. o palpite de uma IA que ouve quatro trechos da música no próprio celular, sem internet (`playback/SongGenre.kt`). Aparece como "palpite da IA" no menu da música, e o gênero do artista toma o lugar dele se for achado depois. Desliga em **Configurações > Descobrir o gênero ouvindo a música**.
+
+O rock é separado em mais de 40 variações, como nu metal, metalcore, grunge e pop punk (`ROCK_STYLES`), pelo arquivo e pelo MusicBrainz. Pesquisar "rock" acha todas.
+
+A IA é a rede Discogs-EffNet com a camada MTG-Jamendo, juntas em `assets/genero.onnx`. Em 232 músicas do MTG-Jamendo separadas só para a medição final, acertou 50% quando respondia sempre. Por isso só dá palpite em metal, punk, rap, jazz, reggae e clássica, e quando tem folga: nesses casos acertou 75% (44 de 59), em uma de cada quatro músicas. Ela não distingue as variações do rock (9% de acerto) nem foi medida com gêneros brasileiros.
 
 O que a pessoa escolhe no menu da música, em **Gênero**, nunca é trocado pelo app, e vale na hora para as outras músicas do mesmo artista que ainda não têm gênero. Pesquisar o gênero mostra todas as músicas dele, e **Biblioteca > Gêneros** reúne cada um.
+
+### Idiomas
+
+**Biblioteca > Idiomas** separa as músicas pela língua em que são cantadas (`data/Languages.kt`, `LanguageFinder.kt`). O app procura a letra de cada música no LRCLIB, com o título e o artista, e o ML Kit reconhece a língua no próprio celular. Sem letra, vale a escrita do título (japonês, coreano, russo…) ou a língua das outras músicas do artista, com o aviso "(deduzido)". O que sobra fica em **Sem idioma** e pode ser escolhido à mão. Desliga em **Configurações > Descobrir o idioma pela letra**.
 
 ### Escolha da letra com tempo
 
@@ -185,9 +208,10 @@ app/src/main/java/com/adrielmusic/app/
 │   ├── SongList.kt            leitura de listas e comparação com a biblioteca
 │   ├── Listening.kt, Goals.kt histórico, estatísticas, metas e conquistas
 │   ├── Genres.kt, GenreFinder.kt  gêneros das músicas
+│   ├── Languages.kt, LanguageFinder.kt  idiomas das músicas
 │   ├── Backup.kt              cópia de segurança
 │   └── SettingsStore.kt       preferências e última fila
-├── online/                    catálogos gratuitos, letras, tradução, gêneros e downloads
+├── online/                    catálogos gratuitos, letras, tradução, gêneros, biografias e downloads
 ├── playback/
 │   ├── PlaybackService.kt     ExoPlayer + MediaSessionService
 │   ├── ListenTracker.kt       conta o tempo ouvido de cada música
@@ -197,6 +221,7 @@ app/src/main/java/com/adrielmusic/app/
 │   ├── VoiceReducer.kt        redução da voz na hora
 │   ├── VoiceSeparator.kt      separação com a rede neural
 │   └── Mixer.kt, Equalizer.kt, Loudness.kt, SleepTimer.kt, Spectrum.kt
+├── floating/                  mini player sobre os outros apps
 ├── tv/                        tela própria na televisão
 ├── pc/                        servidor para o computador ouvir as músicas
 ├── share/                     cartões para compartilhar
@@ -223,19 +248,20 @@ windows/
 | --- | --- |
 | Música e áudio | Pedida só quando você toca em "Encontrar minhas músicas" ou "Buscar no celular"; depois, o app acha as músicas novas ao abrir |
 | Serviço em primeiro plano, manter ativo | Continuar tocando com a tela apagada |
-| Internet e estado da rede | Pesquisar, ouvir prévias, baixar músicas, buscar letras e gêneros, baixar o tradutor e, se você ligar, atender o computador |
+| Internet e estado da rede | Pesquisar, ouvir prévias, baixar músicas, buscar letras, gêneros e biografias, baixar o tradutor e, se você ligar, atender o computador |
+| Sobrepor a outros apps | Só para o mini player sobre os outros apps, se você ligar e autorizar |
 | Dispositivos conectados em primeiro plano, Wi-Fi multicast | Só com **Ouvir no computador** ligado, para o computador ouvir com a tela do celular apagada |
 
 ## Privacidade
 
-O histórico, as playlists e as músicas ficam no aparelho. A internet é usada para pesquisar e baixar músicas, ler links do Spotify, buscar letras no LRCLIB (pelo título e artista) e gêneros no MusicBrainz (só pelo nome do artista) e baixar o tradutor. O programa para Windows conversa apenas com o celular, pela rede local. O Google ML Kit envia ao Google dados técnicos de uso, sem a letra.
+O histórico, as playlists e as músicas ficam no aparelho. A internet é usada para pesquisar e baixar músicas, ler links do Spotify, buscar letras no LRCLIB (pelo título e artista, também para descobrir o idioma de cada música), gêneros no MusicBrainz e biografias na Wikipédia (só pelo nome do artista) e baixar o tradutor. O programa para Windows conversa apenas com o celular, pela rede local. O Google ML Kit envia ao Google dados técnicos de uso, sem a letra.
 
 ## Sobre o projeto
 
 Desenvolvido com ajuda de inteligência artificial: a ideia, a identidade visual e as decisões são do autor, com código escrito em conjunto com o Claude.
 
-Projeto independente, sem vínculo com Spotify, Instagram, Google, LRCLIB, Openverse, Jamendo, Internet Archive, MusicBrainz ou Deezer.
+Projeto independente, sem vínculo com Spotify, Instagram, Google, LRCLIB, Openverse, Jamendo, Internet Archive, MusicBrainz, Wikipédia, YouTube, Universitat Pompeu Fabra ou Deezer.
 
 ## Licença
 
-Código sob a [licença MIT](LICENSE). A fonte Montserrat segue a SIL Open Font License 1.1 (`MONTSERRAT-OFL.txt`). O Google ML Kit segue os termos do Google. O modelo de separação de voz vem do [Spleeter](https://github.com/deezer/spleeter), da Deezer, na conversão para ONNX do projeto [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx). O código do Spleeter usa a licença MIT (`SPLEETER-LICENSE.txt`); a Deezer publica o modelo no mesmo repositório, sem indicar uma licença própria para ele. O nome e o logotipo AdrielMusic identificam este app; se publicar uma versão modificada, use outros.
+Código sob a [licença MIT](LICENSE). A fonte Montserrat segue a SIL Open Font License 1.1 (`MONTSERRAT-OFL.txt`). O Google ML Kit segue os termos do Google. O modelo de separação de voz vem do [Spleeter](https://github.com/deezer/spleeter), da Deezer, na conversão para ONNX do projeto [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx). O código do Spleeter usa a licença MIT (`SPLEETER-LICENSE.txt`); a Deezer publica o modelo no mesmo repositório, sem indicar uma licença própria para ele. A licença MIT não cobre `app/src/main/assets/genero.onnx`: a IA de gêneros é a [Discogs-EffNet](https://essentia.upf.edu/models.html), do Music Technology Group (Universitat Pompeu Fabra), sob a CC BY-NC-SA 4.0, que não permite uso em app vendido ou com anúncios. O nome e o logotipo AdrielMusic identificam este app; se publicar uma versão modificada, use outros.

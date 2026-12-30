@@ -1,22 +1,13 @@
 package com.adrielmusic.app.playback
 
 import android.content.Context
-import android.media.AudioFormat
-import android.media.MediaCodec
-import android.media.MediaExtractor
-import android.media.MediaFormat
-import androidx.core.net.toUri
 import com.adrielmusic.app.data.MusicDao
 import com.adrielmusic.app.data.Song
 import com.adrielmusic.app.data.SongLoudness
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
-import kotlin.coroutines.coroutineContext
 import kotlin.math.PI
 import kotlin.math.log10
 import kotlin.math.pow
@@ -118,75 +109,15 @@ class Loudness(private val context: Context, private val dao: MusicDao) {
 
     /** Em músicas longas, oito trechos espalhados bastam e gastam bem menos bateria. */
     private suspend fun measure(song: Song): Float? {
-        val extractor = MediaExtractor()
-        var codec: MediaCodec? = null
-        try {
-            extractor.setDataSource(context, song.uri.toUri(), null)
-            val track = (0 until extractor.trackCount).first { extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)!!.startsWith("audio/") }
-            extractor.selectTrack(track)
-            val format = extractor.getTrackFormat(track)
-            codec = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME)!!)
-            codec.configure(format, null, null, 0)
-            codec.start()
-            val durationUs = song.durationMs * 1000
-            val windows = if (durationUs < 90_000_000) listOf(0L to Long.MAX_VALUE)
-                else (0 until 8).map { i -> (durationUs * (0.06 + 0.12 * i)).toLong().let { it to it + 6_000_000 } }
-            var meter: LoudnessMeter? = null
-            windows.forEachIndexed { i, (from, to) ->
-                if (i > 0) codec.flush()
-                if (from > 0) extractor.seekTo(from, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
-                meter?.cut()
-                meter = decode(extractor, codec, to, meter)
-            }
-            return meter?.result()
-        } finally {
-            runCatching { codec?.stop() }
-            codec?.release()
-            extractor.release()
+        val durationUs = song.durationMs * 1000
+        val windows = if (durationUs < 90_000_000) listOf(0L to Long.MAX_VALUE)
+            else (0 until 8).map { i -> (durationUs * (0.06 + 0.12 * i)).toLong().let { it to it + 6_000_000 } }
+        var meter: LoudnessMeter? = null
+        readPcm(context, song, windows, onPart = { meter?.cut() }) { rate, channels, next, samples ->
+            val m = meter ?: LoudnessMeter(rate, channels).also { meter = it }
+            repeat(samples) { m.add(next()) }
         }
-    }
-
-    private suspend fun decode(extractor: MediaExtractor, codec: MediaCodec, endUs: Long, previous: LoudnessMeter?): LoudnessMeter? {
-        var meter = previous
-        var inputDone = false
-        var idle = 0
-        val info = MediaCodec.BufferInfo()
-        while (idle < 200) {
-            coroutineContext.ensureActive()
-            if (!inputDone) {
-                val i = codec.dequeueInputBuffer(5_000)
-                if (i >= 0) {
-                    val size = extractor.readSampleData(codec.getInputBuffer(i)!!, 0)
-                    if (size < 0) {
-                        codec.queueInputBuffer(i, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-                        inputDone = true
-                    } else {
-                        codec.queueInputBuffer(i, 0, size, extractor.sampleTime, 0)
-                        extractor.advance()
-                    }
-                }
-            }
-            val o = codec.dequeueOutputBuffer(info, 5_000)
-            if (o < 0) { idle++; continue }
-            idle = 0
-            val out = codec.outputFormat
-            val channels = out.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
-            val m = meter ?: LoudnessMeter(out.getInteger(MediaFormat.KEY_SAMPLE_RATE), channels).also { meter = it }
-            val encoding = if (out.containsKey(MediaFormat.KEY_PCM_ENCODING)) out.getInteger(MediaFormat.KEY_PCM_ENCODING) else AudioFormat.ENCODING_PCM_16BIT
-            m.addPcm(codec.getOutputBuffer(o)!!.apply { position(info.offset); limit(info.offset + info.size) }, encoding)
-            codec.releaseOutputBuffer(o, false)
-            if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0 || info.presentationTimeUs >= endUs) break
-        }
-        return meter
-    }
-
-    private fun LoudnessMeter.addPcm(buffer: ByteBuffer, encoding: Int) {
-        buffer.order(ByteOrder.nativeOrder())
-        when (encoding) {
-            AudioFormat.ENCODING_PCM_16BIT -> while (buffer.remaining() >= 2) add(buffer.short / 32768.0)
-            AudioFormat.ENCODING_PCM_FLOAT -> while (buffer.remaining() >= 4) add(buffer.float.toDouble())
-            else -> error("Formato $encoding")
-        }
+        return meter?.result()
     }
 
     companion object {

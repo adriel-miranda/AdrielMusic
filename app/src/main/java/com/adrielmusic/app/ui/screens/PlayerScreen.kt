@@ -50,7 +50,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
-import androidx.compose.material.icons.automirrored.rounded.VolumeDown
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -113,6 +112,7 @@ import com.adrielmusic.app.playback.Karaoke
 import com.adrielmusic.app.playback.PlayerConnection
 import com.adrielmusic.app.playback.PlayerState
 import com.adrielmusic.app.ui.Artwork
+import com.adrielmusic.app.ui.VideoLink
 import com.adrielmusic.app.ui.Equalizer
 import com.adrielmusic.app.ui.Brand
 import com.adrielmusic.app.ui.LocalPlayerColors
@@ -120,6 +120,18 @@ import com.adrielmusic.app.ui.readableOn
 import com.adrielmusic.app.ui.albumKeyOrTitle
 import com.adrielmusic.app.ui.formatTime
 import kotlinx.coroutines.delay
+import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.material.icons.rounded.Cast
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Velocity
 import kotlin.math.roundToInt
 
 /** Posição atual, lida só enquanto a tela está visível. */
@@ -184,7 +196,7 @@ fun PlayerScreen(
     onClose: () -> Unit, onArtist: (Song) -> Unit, onFavorite: (Song) -> Unit, onAddToPlaylist: (Song) -> Unit, onMenu: (Song) -> Unit,
     findLyrics: suspend (Song) -> Result<Lyrics?>, onLyricsOffset: (Song, Long) -> Unit, liveLyrics: Boolean,
     translate: Boolean, onTranslate: (Boolean) -> Unit, translateLyrics: suspend (Song, Lyrics, Boolean) -> LyricsTranslation, onShare: (Song) -> Unit,
-    onShareLyrics: (LyricsShare) -> Unit, karaoke: Karaoke, say: (String) -> Unit,
+    onShareLyrics: (LyricsShare) -> Unit, karaoke: Karaoke, say: (String) -> Unit, links: PlayerLinks,
 ) {
     var showQueue by rememberSaveable { mutableStateOf(false) }
     var showLyrics by rememberSaveable { mutableStateOf(false) }
@@ -211,39 +223,64 @@ fun PlayerScreen(
     }
     val verses = if (translate) (translation as? LyricsTranslation.Ready)?.verses.orEmpty() else emptyMap()
     val strip = liveLyrics && lines.isNotEmpty()
-    Box(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
-            .pointerInput(Unit) {
-                var total = 0f
-                detectVerticalDragGestures(onDragStart = { total = 0f }) { _, dy ->
-                    total += dy
-                    if (total > 90.dp.toPx()) { total = Float.NEGATIVE_INFINITY; onClose() }
+    val close by rememberUpdatedState(onClose)
+    val scroll = rememberScrollState()
+    // Com a página no começo, puxar para baixo fecha o player.
+    val density = LocalDensity.current
+    val pull = remember(density) {
+        object : NestedScrollConnection {
+            private var pulled = 0f
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput) {
+                    if (consumed.y != 0f || available.y < 0) pulled = 0f else pulled += available.y
+                    if (pulled > with(density) { 90.dp.toPx() }) { pulled = Float.NEGATIVE_INFINITY; close() }
                 }
-            },
-    ) {
+                return Offset.Zero
+            }
+            override suspend fun onPreFling(available: Velocity): Velocity { pulled = 0f; return Velocity.Zero }
+        }
+    }
+    @Composable fun Cards(visible: Boolean) = Column(Modifier.widthIn(max = 520.dp).padding(horizontal = 16.dp).padding(top = 16.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        LyricsCard(lyrics, wantLyrics, lines, currentLine, verses) { showLyrics = true }
+        SongCards(song, links, visible)
+    }
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Glow(animated = effects && state.isPlaying)
-        BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
+        BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().nestedScroll(pull)) {
+            val scrolled by remember { derivedStateOf { scroll.value > 0 } }
             if (maxWidth > maxHeight) {
                 Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f).fillMaxHeight().padding(28.dp), contentAlignment = Alignment.Center) { Cover(song, state, player) }
-                    Column(Modifier.weight(1.2f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(end = 28.dp)) {
-                        Header(song, onClose, onShare, { showLyrics = true }, { showQueue = true }, onMenu)
+                    Column(Modifier.weight(1.2f).fillMaxHeight().verticalScroll(scroll).padding(end = 28.dp)) {
+                        Header(song, onClose, onMenu)
                         if (strip) LyricsStrip(lines, currentLine, verses) { showLyrics = true }
-                        Controls(song, state, player, onArtist, onFavorite, onAddToPlaylist)
+                        SongTitle(song, onArtist, onFavorite, onAddToPlaylist, say)
+                        Controls(song, state, player)
+                        Extras(song, links.onTv, { showLyrics = true }, onShare) { showQueue = true }
+                        Cards(scrolled)
                     }
                 }
             } else {
-                val artMax = (maxHeight - if (strip) 484.dp else 420.dp).coerceIn(140.dp, 380.dp)
-                Column(
-                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).heightIn(min = maxHeight),
-                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Header(song, onClose, onShare, { showLyrics = true }, { showQueue = true }, onMenu)
-                    Box(Modifier.padding(horizontal = 28.dp).widthIn(max = artMax)) { Cover(song, state, player) }
-                    if (effects) Equalizer(state.isPlaying, Modifier.padding(horizontal = 28.dp).fillMaxWidth().height(34.dp), bars = 32, alpha = 0.85f)
-                    if (strip) LyricsStrip(lines, currentLine, verses, Modifier.padding(horizontal = 24.dp)) { showLyrics = true }
-                    Column(Modifier.widthIn(max = 520.dp).padding(start = 24.dp, end = 24.dp, bottom = 12.dp)) { Controls(song, state, player, onArtist, onFavorite, onAddToPlaylist) }
+                // Os controles cabem na primeira tela, com a ponta da letra aparecendo embaixo.
+                val page = maxHeight - 56.dp
+                val artMax = (page - 344.dp - (if (strip) 60.dp else 0.dp) - (if (effects) 38.dp else 0.dp)).coerceIn(140.dp, 420.dp)
+                var titleEnd by remember { mutableIntStateOf(Int.MAX_VALUE) }
+                Column(Modifier.fillMaxSize().verticalScroll(scroll), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(Modifier.fillMaxWidth().heightIn(min = page), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceBetween) {
+                        Header(song, onClose, onMenu)
+                        Box(Modifier.padding(horizontal = 24.dp).widthIn(max = artMax)) { Cover(song, state, player) }
+                        if (effects) Equalizer(state.isPlaying, Modifier.padding(horizontal = 24.dp).widthIn(max = 472.dp).fillMaxWidth().height(30.dp), bars = 32, alpha = 0.85f)
+                        if (strip) LyricsStrip(lines, currentLine, verses, Modifier.widthIn(max = 520.dp).padding(horizontal = 24.dp)) { showLyrics = true }
+                        Column(Modifier.widthIn(max = 520.dp).padding(horizontal = 24.dp).onPlaced { titleEnd = (it.positionInParent().y + it.size.height / 6f).toInt() }) {
+                            SongTitle(song, onArtist, onFavorite, onAddToPlaylist, say)
+                            Controls(song, state, player)
+                            Extras(song, links.onTv, { showLyrics = true }, onShare) { showQueue = true }
+                        }
+                    }
+                    Cards(scrolled)
                 }
+                val pinned by remember { derivedStateOf { scroll.value > titleEnd } }
+                AnimatedVisibility(pinned, enter = fadeIn(), exit = fadeOut()) { PinnedBar(song, state, player, onFavorite) }
             }
         }
     }
@@ -262,18 +299,48 @@ fun PlayerScreen(
 }
 
 @Composable
-private fun Header(song: Song, onClose: () -> Unit, onShare: (Song) -> Unit, onLyrics: () -> Unit, onQueue: () -> Unit, onMenu: (Song) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun Header(song: Song, onClose: () -> Unit, onMenu: (Song) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClose) { Icon(Icons.Rounded.KeyboardArrowDown, "Fechar player", Modifier.size(32.dp)) }
-        Text(
-            song.displayAlbum, Modifier.weight(1f).padding(horizontal = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
-            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        IconButton({ onShare(song) }) { Icon(Icons.Rounded.Share, "Compartilhar música") }
-        IconButton(onLyrics) { Icon(Icons.Rounded.Lyrics, "Letra da música") }
-        IconButton(onQueue) { Icon(Icons.AutoMirrored.Rounded.QueueMusic, "Fila de reprodução") }
+        Column(Modifier.weight(1f).padding(horizontal = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(if (song.album.isBlank()) "Tocando agora" else "Tocando do álbum", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(song.album.ifBlank { "Sua biblioteca" }, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
+        }
         IconButton({ onMenu(song) }) { Icon(Icons.Rounded.MoreVert, "Opções da música") }
     }
+}
+
+/** Fica no alto quando a página rola além dos controles. */
+@Composable
+private fun PinnedBar(song: Song, state: PlayerState, player: PlayerConnection, onFavorite: (Song) -> Unit) {
+    val position = rememberPosition(player, state)
+    val duration = player.durationMs.takeIf { it > 0 } ?: song.playMs
+    // O toque na barra não pode chegar aos cartões que passam por baixo dela.
+    Surface(Modifier.fillMaxWidth().pointerInput(Unit) { detectTapGestures {} }, color = MaterialTheme.colorScheme.surfaceContainerHighest) {
+        Column {
+            Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(song.title, Modifier.basicMarquee(), maxLines = 1, style = MaterialTheme.typography.titleMedium)
+                    Text(song.displayArtist, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                FavoriteButton(song, onFavorite, 24.dp)
+                IconButton(player::togglePlay) { Icon(if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (state.isPlaying) "Pausar" else "Tocar", Modifier.size(30.dp)) }
+            }
+            LinearProgressIndicator(
+                { if (duration > 0) (position / duration.toFloat()).coerceIn(0f, 1f) else 0f },
+                Modifier.fillMaxWidth().height(2.dp), trackColor = Color.Transparent, gapSize = 0.dp, drawStopIndicator = {},
+            )
+        }
+    }
+}
+
+@Composable
+private fun FavoriteButton(song: Song, onFavorite: (Song) -> Unit, size: Dp = 28.dp) = IconButton({ onFavorite(song) }) {
+    Icon(
+        if (song.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+        if (song.isFavorite) "Tirar dos favoritos" else "Favoritar", Modifier.size(size),
+        tint = if (song.isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+    )
 }
 
 /** Arrastar para os lados troca de música. */
@@ -291,14 +358,14 @@ private fun Cover(song: Song, state: PlayerState, player: PlayerConnection) {
     AnimatedContent(song, Modifier.swipeToSkip(player), transitionSpec = { fadeIn(tween(300)) togetherWith fadeOut(tween(300)) }, contentKey = { it.id }, label = "troca de capa") {
         Artwork(
             it.artworkPath, it.albumKeyOrTitle(), Modifier.fillMaxWidth().aspectRatio(1f).scale(scale),
-            RoundedCornerShape(22.dp), iconSize = 96.dp,
+            RoundedCornerShape(12.dp), iconSize = 96.dp,
         )
     }
 }
 
-/** Em que ponto a música está, com os tempos. Arraste para mudar. */
+/** Em que ponto a música está, com os tempos. Arraste para mudar. Com [controls], há botões discretos entre os tempos. */
 @Composable
-internal fun SongProgress(song: Song, state: PlayerState, player: PlayerConnection, modifier: Modifier = Modifier) = Column(modifier) {
+internal fun SongProgress(song: Song, state: PlayerState, player: PlayerConnection, modifier: Modifier = Modifier, controls: Boolean = false) = Column(modifier) {
     val scheme = MaterialTheme.colorScheme
     val position = rememberPosition(player, state)
     val duration = player.durationMs.takeIf { it > 0 } ?: song.playMs
@@ -308,42 +375,51 @@ internal fun SongProgress(song: Song, state: PlayerState, player: PlayerConnecti
         shown.coerceIn(0f, duration.coerceAtLeast(1).toFloat()), 0f..duration.coerceAtLeast(1).toFloat(), "Posição na música",
         formatTime(shown.toLong()), { dragging = it }, { dragging?.let { player.seekTo(it.toLong()) }; dragging = null },
     )
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         val style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
         Text(formatTime(shown.toLong()), style = style, color = scheme.onSurfaceVariant)
+        if (controls) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            @Composable fun Small(icon: ImageVector, label: String, onClick: () -> Unit) = IconButton(onClick) { Icon(icon, label, Modifier.size(24.dp), tint = scheme.onSurfaceVariant) }
+            Small(Icons.Rounded.SkipPrevious, "Anterior", player::previous)
+            if (state.isPlaying) Small(Icons.Rounded.Pause, "Pausar", player::togglePlay) else Small(Icons.Rounded.PlayArrow, "Tocar", player::togglePlay)
+            Small(Icons.Rounded.SkipNext, "Próxima", player::next)
+        }
         Text(formatTime(duration), style = style, color = scheme.onSurfaceVariant)
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Controls(song: Song, state: PlayerState, player: PlayerConnection, onArtist: (Song) -> Unit, onFavorite: (Song) -> Unit, onAddToPlaylist: (Song) -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    val colors = LocalPlayerColors.current
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(song.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.headlineSmall)
-            Text(
-                song.displayArtist, Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClickLabel = "Ver as músicas do artista", role = Role.Button) { onArtist(song) }.padding(vertical = 3.dp),
-                maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge, color = scheme.onSurfaceVariant,
-            )
-        }
-        IconButton({ onAddToPlaylist(song) }) {
-            Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, "Adicionar a uma playlist", Modifier.size(28.dp))
-        }
-        IconButton({ onFavorite(song) }) {
-            Icon(
-                if (song.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                if (song.isFavorite) "Tirar dos favoritos" else "Favoritar", Modifier.size(28.dp),
-                tint = if (song.isFavorite) scheme.primary else scheme.onSurface,
-            )
-        }
+private fun SongTitle(song: Song, onArtist: (Song) -> Unit, onFavorite: (Song) -> Unit, onAddToPlaylist: (Song) -> Unit, say: (String) -> Unit) = Row(verticalAlignment = Alignment.CenterVertically) {
+    Column(Modifier.weight(1f)) {
+        Text(song.title, Modifier.basicMarquee(), maxLines = 1, style = MaterialTheme.typography.headlineSmall)
+        Text(
+            song.displayArtist, Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClickLabel = "Ver a biografia e as músicas do artista", role = Role.Button) { onArtist(song) }.padding(vertical = 2.dp),
+            maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        VideoLink(song, say)
     }
+    IconButton({ onAddToPlaylist(song) }) { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, "Adicionar a uma playlist", Modifier.size(28.dp)) }
+    FavoriteButton(song, onFavorite)
+}
 
+/** A última linha: televisão, volume, letra, compartilhar e fila. */
+@Composable
+private fun Extras(song: Song, onTv: () -> Unit, onLyrics: () -> Unit, onShare: (Song) -> Unit, onQueue: () -> Unit) = Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    @Composable fun Small(icon: ImageVector, label: String, onClick: () -> Unit) = IconButton(onClick, Modifier.size(44.dp)) { Icon(icon, label, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurface) }
+    Small(Icons.Rounded.Cast, "Ver na televisão", onTv)
+    VolumeBar(Modifier.weight(1f).padding(horizontal = 6.dp))
+    Small(Icons.Rounded.Lyrics, "Letra da música", onLyrics)
+    Small(Icons.Rounded.Share, "Compartilhar música") { onShare(song) }
+    Small(Icons.AutoMirrored.Rounded.QueueMusic, "Fila de reprodução", onQueue)
+}
+
+@Composable
+private fun Controls(song: Song, state: PlayerState, player: PlayerConnection) {
+    val colors = LocalPlayerColors.current
     SongProgress(song, state, player)
 
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        Modifier.fillMaxWidth().padding(vertical = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
     ) {
         ModeButton(Icons.Rounded.Shuffle, state.shuffle, if (state.shuffle) "Aleatório ligado" else "Aleatório desligado", player::toggleShuffle)
@@ -369,7 +445,6 @@ private fun Controls(song: Song, state: PlayerState, player: PlayerConnection, o
             player::cycleRepeat,
         )
     }
-    VolumeBar()
 }
 
 @Composable
@@ -384,7 +459,7 @@ private fun ModeButton(icon: ImageVector, on: Boolean, description: String, onCl
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ThinSlider(
+internal fun ThinSlider(
     value: Float, range: ClosedFloatingPointRange<Float>, label: String, valueText: String,
     onChange: (Float) -> Unit, onFinished: () -> Unit, modifier: Modifier = Modifier, thumb: Dp = 16.dp,
 ) {
@@ -404,7 +479,7 @@ private fun ThinSlider(
 
 /** Controla o volume de mídia do aparelho e acompanha os botões físicos. */
 @Composable
-private fun VolumeBar() {
+private fun VolumeBar(modifier: Modifier) {
     val context = LocalContext.current
     val audio = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
     val max = remember { audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
@@ -417,9 +492,8 @@ private fun VolumeBar() {
         ContextCompat.registerReceiver(context, receiver, IntentFilter("android.media.VOLUME_CHANGED_ACTION"), ContextCompat.RECEIVER_EXPORTED)
         onDispose { context.unregisterReceiver(receiver) }
     }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        val tint = MaterialTheme.colorScheme.onSurfaceVariant
-        Icon(Icons.AutoMirrored.Rounded.VolumeDown, null, Modifier.size(20.dp), tint = tint)
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.AutoMirrored.Rounded.VolumeUp, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         ThinSlider(
             if (drag >= 0) drag else step.toFloat(), 0f..max.toFloat(), "Volume", "${step * 100 / max}%",
             onChange = {
@@ -431,9 +505,8 @@ private fun VolumeBar() {
                     step = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
                 }
             },
-            onFinished = { drag = -1f }, modifier = Modifier.weight(1f).padding(horizontal = 10.dp), thumb = 12.dp,
+            onFinished = { drag = -1f }, modifier = Modifier.weight(1f).padding(start = 8.dp), thumb = 12.dp,
         )
-        Icon(Icons.AutoMirrored.Rounded.VolumeUp, null, Modifier.size(20.dp), tint = tint)
     }
 }
 

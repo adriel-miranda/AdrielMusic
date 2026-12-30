@@ -117,6 +117,9 @@ class ComputerTest {
         assertTrue(second.json.getJSONArray("songs").getJSONObject(0).getLong("favorite") > 0)
 
         assertEquals("", sent.getString("genre"))
+        assertEquals("", sent.getString("language"))
+        assertEquals(200, ask("/language", JSONObject().put("language", "pt").put("songs", org.json.JSONArray(listOf(song.id, 999)))).status)
+        assertEquals("pt", ask("/library").json.getJSONArray("songs").getJSONObject(0).getString("language"))
         assertEquals(200, ask("/genre", JSONObject().put("genre", "sertanejo").put("songs", org.json.JSONArray(listOf(song.id, 999)))).status)
         assertEquals("Sertanejo", ask("/library").json.getJSONArray("songs").getJSONObject(0).getString("genre"))
 

@@ -30,6 +30,10 @@ data class Settings(
     val liveLyrics: Boolean = true,
     /** Procurar pela internet o gênero que o arquivo não informa. */
     val findGenres: Boolean = true,
+    /** A IA ouve as que ficaram sem gênero. */
+    val hearGenres: Boolean = true,
+    /** Procura a letra de cada música para saber em que idioma ela é cantada. */
+    val findLanguages: Boolean = true,
     val translateLyrics: Boolean = false,
     /** Transição entre músicas, em segundos; 0 desliga. */
     val crossfade: Int = 0,
@@ -43,6 +47,8 @@ data class Settings(
     val tvLayout: Boolean = true,
     /** A voz do cantor na tela do karaokê. */
     val karaokeVoice: VoiceMode = VoiceMode.OFF,
+    /** Mini player por cima dos outros apps. Também depende da autorização do Android. */
+    val floatingPlayer: Boolean = false,
 )
 
 data class SavedQueue(
@@ -74,6 +80,8 @@ class SettingsStore(context: Context) {
             putBoolean("autoScan", s.autoScan)
             putBoolean("liveLyrics", s.liveLyrics)
             putBoolean("findGenres", s.findGenres)
+            putBoolean("hearGenres", s.hearGenres)
+            putBoolean("findLanguages", s.findLanguages)
             putBoolean("translateLyrics", s.translateLyrics)
             putInt("crossfade", s.crossfade)
             putBoolean("evenVolume", s.evenVolume)
@@ -83,6 +91,7 @@ class SettingsStore(context: Context) {
             putLong("lastBackupAt", s.lastBackupAt)
             putBoolean("tvLayout", s.tvLayout)
             putString("karaokeVoice", s.karaokeVoice.name)
+            putBoolean("floatingPlayer", s.floatingPlayer)
         }
         if (!s.rememberQueue) queuePrefs.edit { clear() }
     }
@@ -121,6 +130,8 @@ class SettingsStore(context: Context) {
             autoScan = prefs.getBoolean("autoScan", d.autoScan),
             liveLyrics = prefs.getBoolean("liveLyrics", d.liveLyrics),
             findGenres = prefs.getBoolean("findGenres", d.findGenres),
+            hearGenres = prefs.getBoolean("hearGenres", d.hearGenres),
+            findLanguages = prefs.getBoolean("findLanguages", d.findLanguages),
             translateLyrics = prefs.getBoolean("translateLyrics", d.translateLyrics),
             crossfade = prefs.getInt("crossfade", d.crossfade).coerceIn(0, 12),
             evenVolume = prefs.getBoolean("evenVolume", d.evenVolume),
@@ -130,6 +141,7 @@ class SettingsStore(context: Context) {
             lastBackupAt = prefs.getLong("lastBackupAt", 0),
             tvLayout = prefs.getBoolean("tvLayout", d.tvLayout),
             karaokeVoice = enumOr("karaokeVoice", d.karaokeVoice),
+            floatingPlayer = prefs.getBoolean("floatingPlayer", d.floatingPlayer),
         )
     }
 

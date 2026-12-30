@@ -1,6 +1,7 @@
 package com.adrielmusic.app.ui
 
 import androidx.compose.material.icons.rounded.Category
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.Edit
@@ -79,6 +80,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
+import com.adrielmusic.app.data.GenreHint
+import com.adrielmusic.app.data.LanguageState
+import com.adrielmusic.app.data.languageName
 import com.adrielmusic.app.data.MusicRepository
 import com.adrielmusic.app.data.PlaylistSummary
 import com.adrielmusic.app.data.SongList
@@ -120,7 +124,7 @@ data class MenuTarget(val song: Song, val playlist: PlaylistContext? = null, val
 fun SongMenu(
     target: MenuTarget, vm: MusicViewModel, onDismiss: () -> Unit, onAddToPlaylist: (Song) -> Unit,
     onOpenArtist: (Song) -> Unit, onOpenAlbum: (Song) -> Unit, onRemove: (Song) -> Unit,
-    onShare: (Song) -> Unit, onSleep: () -> Unit, onEqualizer: () -> Unit, onEdit: (Song) -> Unit, onGenre: (Song) -> Unit, onTrim: (Song) -> Unit, onTv: () -> Unit,
+    onShare: (Song) -> Unit, onSleep: () -> Unit, onEqualizer: () -> Unit, onEdit: (Song) -> Unit, onGenre: (Song) -> Unit, onLanguage: (Song) -> Unit, onTrim: (Song) -> Unit, onTv: () -> Unit,
 ) {
     val song = target.song
     fun action(block: () -> Unit): () -> Unit = { onDismiss(); block() }
@@ -156,7 +160,8 @@ fun SongMenu(
             )
         }
         SheetAction(Icons.Rounded.Edit, "Editar informações", onClick = action { onEdit(song) })
-        SheetAction(Icons.Rounded.Category, "Gênero", song.genre.ifEmpty { "Escolher" }, onClick = action { onGenre(song) })
+        SheetAction(Icons.Rounded.Category, "Gênero", song.genre.ifEmpty { "Escolher" } + if (song.genreHint == GenreHint.GUESS) " (palpite da IA)" else "", onClick = action { onGenre(song) })
+        SheetAction(Icons.Rounded.Language, "Idioma", (if (song.language.isEmpty()) "Escolher" else languageName(song.language)) + if (song.language.isNotEmpty() && song.languageState == LanguageState.GUESS) " (deduzido)" else "", onClick = action { onLanguage(song) })
         SheetAction(Icons.Rounded.ContentCut, "Cortar música", if (song.isTrimmed) "Tocando só um trecho" else null, onClick = action { onTrim(song) })
         val (karaoke, karaokeDetail) = vm.karaoke.describe(song)
         SheetAction(Icons.Rounded.Mic, karaoke, karaokeDetail, onClick = action { vm.karaoke.act(song, vm::say) })

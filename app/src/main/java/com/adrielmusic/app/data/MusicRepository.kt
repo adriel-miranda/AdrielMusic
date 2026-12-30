@@ -270,7 +270,8 @@ class MusicRepository(
                 artist = tag(MediaMetadataRetriever.METADATA_KEY_ARTIST)
                     .ifBlank { if (title.isBlank()) guess.first else "" },
                 album = tag(MediaMetadataRetriever.METADATA_KEY_ALBUM),
-                genre = genre, genreState = if (genre.isEmpty()) GenreState.SEARCH else GenreState.AUTO,
+                genre = genre, genreState = if (genre.isEmpty() || isBroad(genre)) GenreState.SEARCH else GenreState.AUTO,
+                genreHint = if (isBroad(genre)) GenreHint.BROAD else GenreHint.NONE,
                 albumArtist = tag(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST),
                 trackNumber = trackOrder(
                     tag(MediaMetadataRetriever.METADATA_KEY_DISC_NUMBER),
@@ -399,7 +400,8 @@ class MusicRepository(
         }
         // A letra foi achada pelo nome antigo: com outro nome, é procurada de novo.
         val renamed = changed.title.searchable() != song.title.searchable() || changed.artist.searchable() != song.artist.searchable()
-        val first = if (others.isEmpty()) all[0] else all[0].copy(albumArtist = changed.albumArtist.ifBlank { changed.artist })
+        val named = if (renamed && changed.languageState != LanguageState.CHOSEN) all[0].copy(language = "", languageState = LanguageState.NEW) else all[0]
+        val first = if (others.isEmpty()) named else named.copy(albumArtist = changed.albumArtist.ifBlank { changed.artist })
         val saved = listOf(first) + all.drop(1)
         dao.saveEdits(saved, if (renamed) listOf(song.fileKey) else emptyList(), System.currentTimeMillis())
         (listOf(song) + others).mapNotNull { it.artworkPath }.distinct().forEach { if (it != cover && dao.countArtworkUses(it) == 0) File(it).delete() }
@@ -489,8 +491,8 @@ internal fun Song.edited(title: String, artist: String, album: String, library: 
 
 /** Outro gênero é escolha da pessoa. Se só o artista mudou, o que o app achou antes é conferido de novo. */
 internal fun Song.withGenre(genre: String, before: Song): Song = when {
-    genre != before.genre -> copy(genre = genre, genreState = GenreState.CHOSEN)
-    genreState != GenreState.CHOSEN && !artist.equals(before.artist, ignoreCase = true) -> copy(genre = "", genreState = GenreState.NEW)
+    genre != before.genre -> copy(genre = genre, genreState = GenreState.CHOSEN, genreHint = GenreHint.NONE)
+    genreState != GenreState.CHOSEN && !artist.equals(before.artist, ignoreCase = true) -> copy(genre = "", genreState = GenreState.NEW, genreHint = GenreHint.NONE)
     else -> this
 }
 

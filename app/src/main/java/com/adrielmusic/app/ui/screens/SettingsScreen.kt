@@ -33,6 +33,8 @@ import com.adrielmusic.app.BuildConfig
 import com.adrielmusic.app.data.Accent
 import com.adrielmusic.app.data.Settings
 import com.adrielmusic.app.data.ThemeMode
+import com.adrielmusic.app.floating.FloatingPlayer
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.adrielmusic.app.ui.ConfirmDialog
 import com.adrielmusic.app.ui.ScreenBar
 import com.adrielmusic.app.ui.Wordmark
@@ -44,7 +46,7 @@ fun SettingsScreen(
     settings: Settings, songTotal: Int, onlyCopies: Int, update: ((Settings) -> Settings) -> Unit,
     onPickFiles: () -> Unit, onScan: () -> Unit, onCheckFiles: () -> Unit, onClearLibrary: () -> Unit, onClearListening: () -> Unit,
     onEqualizer: () -> Unit, onDuplicates: () -> Unit, onBackup: () -> Unit, onTv: () -> Unit, computersOn: Boolean, onComputer: () -> Unit,
-    karaokes: Int, karaokeBytes: Long, onClearKaraokes: () -> Unit, onBack: () -> Unit,
+    karaokes: Int, karaokeBytes: Long, onClearKaraokes: () -> Unit, onNoFloating: () -> Unit, onBack: () -> Unit,
 ) {
     val context = LocalContext.current
     var confirmClear by remember { mutableStateOf(false) }
@@ -59,6 +61,20 @@ fun SettingsScreen(
             Toggle("Efeitos visuais", "Luzes e equalizador animados no player, e o personagem em movimento", settings.visualEffects) { v -> update { it.copy(visualEffects = v) } }
 
             if (remember { PlayerWidget.canPin(context) }) Action("Colocar na tela inicial", "Widget com a capa e os controles da música") { PlayerWidget.pin(context) }
+
+            // A autorização é dada fora do app; confere de novo a cada volta.
+            var canFloat by remember { mutableStateOf(FloatingPlayer.canFloat(context)) }
+            LifecycleResumeEffect(Unit) { canFloat = FloatingPlayer.canFloat(context); onPauseOrDispose {} }
+            val floats = settings.floatingPlayer && canFloat
+            Toggle(
+                "Mini player sobre outros apps",
+                if (settings.floatingPlayer && !canFloat) "Falta autorizar. Toque aqui, escolha AdrielMusic e ligue “Permitir sobreposição a outros apps”"
+                else "Uma cápsula no alto da tela enquanto a música toca. Toque para abrir os controles; arraste para cima para tirar",
+                floats,
+            ) { v ->
+                update { it.copy(floatingPlayer = v) }
+                if (v && !canFloat && !FloatingPlayer.askPermission(context)) onNoFloating()
+            }
 
             Group("Reprodução")
             Choice("Velocidade", listOf(0.75f, 1f, 1.25f, 1.5f, 2f), settings.speed, { "${it.toString().removeSuffix(".0").replace('.', ',')}x" }) { v ->
@@ -78,6 +94,8 @@ fun SettingsScreen(
             Action("Cópia de segurança", "Salve ou restaure playlists, favoritas, histórico e ajustes", onBackup)
             Toggle("Encontrar músicas novas sozinho", "Ao abrir o app, se a busca no celular já foi permitida", settings.autoScan) { v -> update { it.copy(autoScan = v) } }
             Toggle("Descobrir o gênero pela internet", "Quando o arquivo não informa. Só o nome do artista é enviado, ao MusicBrainz", settings.findGenres) { v -> update { it.copy(findGenres = v) } }
+            Toggle("Descobrir o gênero ouvindo a música", "Uma IA dentro do app dá um palpite nas que continuam sem gênero. Nada é enviado", settings.hearGenres) { v -> update { it.copy(hearGenres = v) } }
+            Toggle("Descobrir o idioma pela letra", "Procura a letra de cada música no LRCLIB, com o título e o artista. A língua é reconhecida no celular", settings.findLanguages) { v -> update { it.copy(findLanguages = v) } }
             Action("Escolher arquivos", "Adicione uma ou várias músicas", onPickFiles)
             Action("Buscar no celular", "Traz todas as músicas, até as que você tinha removido. Gravações de voz ficam de fora", onScan)
             Action("Músicas repetidas", "Encontra cópias da mesma música para você escolher qual manter", onDuplicates)

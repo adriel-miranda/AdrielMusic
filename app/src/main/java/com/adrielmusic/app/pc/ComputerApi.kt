@@ -7,7 +7,9 @@ import com.adrielmusic.app.AdrielMusicApp
 import com.adrielmusic.app.BuildConfig
 import com.adrielmusic.app.data.Listen
 import com.adrielmusic.app.data.Playlist
+import com.adrielmusic.app.data.languageTag
 import com.adrielmusic.app.data.pickGenre
+import com.adrielmusic.app.data.pickLanguage
 import com.adrielmusic.app.data.typedGenre
 import com.adrielmusic.app.data.Song
 import com.adrielmusic.app.online.LyricsTranslation
@@ -74,6 +76,7 @@ class ComputerApi(private val app: AdrielMusicApp, private val onUse: () -> Unit
             "POST listen" -> withSong(id) { listen(it, body) }
             "POST favorite" -> withSong(id) { dao.setFavoritedAt(it.id, if (body.optBoolean("on")) System.currentTimeMillis() else 0); ok() }
             "POST genre" -> json(JSONObject().put("others", JSONArray(dao.pickGenre(body.ids(), typedGenre(body.optString("genre"), dao.allSongs().map { it.genre }.distinct())))))
+            "POST language" -> json(JSONObject().put("others", JSONArray(dao.pickLanguage(body.ids(), languageTag(body.optString("language"))))))
             "POST playlists" -> newPlaylist(body)
             "POST playlist/add" -> withPlaylist(id) { ok().also { _ -> dao.addToPlaylist(it.id, body.ids()) } }
             "POST playlist/remove" -> withPlaylist(id) { ok().also { _ -> body.ids().forEach { song -> dao.removeFromPlaylist(it.id, song) } } }
@@ -90,7 +93,7 @@ class ComputerApi(private val app: AdrielMusicApp, private val onUse: () -> Unit
         return JSONObject()
             .put("songs", array(dao.allSongs()) {
                 JSONObject().put("id", it.id).put("key", app.karaoke.name(it.fileKey)).put("title", it.title).put("artist", it.artist)
-                    .put("album", it.album).put("genre", it.genre).put("albumArtist", it.albumArtist).put("track", it.trackNumber).put("duration", it.durationMs)
+                    .put("album", it.album).put("genre", it.genre).put("language", it.language).put("albumArtist", it.albumArtist).put("track", it.trackNumber).put("duration", it.durationMs)
                     .put("trimStart", it.trimStartMs).put("trimEnd", it.trimEndMs).put("cover", coverName(it.artworkPath))
                     .put("added", it.addedAt).put("played", it.lastPlayedAt).put("favorite", it.favoritedAt)
                     .put("loud", loud[it.fileKey]?.toDouble() ?: JSONObject.NULL).put("karaoke", app.karaoke.isReady(it)).put("missing", it.id in missing)

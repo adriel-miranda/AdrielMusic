@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { CenterCut, MonoCheck } from '../ui/centercut.js'
 import { appTheme, contrast, coverTheme, mainColors, readableOn } from '../ui/colors.js'
-import { buildLibrary, formatLong, formatTime, GENRES, genreWords, mainArtist, search, songsWithArtist, typedGenre } from '../ui/library.js'
+import { LANGUAGES, languageName, videoUrl, buildLibrary, formatLong, formatTime, GENRES, genreWords, mainArtist, ROCK_STYLES, search, songsWithArtist, typedGenre } from '../ui/library.js'
 import { AVATARS, bestOf, comparison, dateOf, dayLabel, dayNumber, endOf, goals, listeningHistory, ListenTracker, readListens, SPANS, titleOf, weekRange } from '../ui/listening.js'
 import { lineAt, parseLrc } from '../ui/lyrics.js'
 import { Queue } from '../ui/queue.js'
@@ -115,6 +115,8 @@ test('estatísticas: semanas, meses e os textos deles', () => {
 test('gêneros: os mesmos do celular, na biblioteca, na pesquisa e nas estatísticas', () => {
   const kotlin = readFileSync(new URL('../../app/src/main/java/com/adrielmusic/app/data/Genres.kt', import.meta.url), 'utf8')
   assert.deepEqual(GENRES, [...kotlin.match(/val GENRES = listOf\(([^)]+)\)/)[1].matchAll(/"([^"]+)"/g)].map(m => m[1]))
+  assert.deepEqual(ROCK_STYLES, [...kotlin.match(/val ROCK_STYLES = listOf\(([^)]+)\)/)[1].matchAll(/"([^"]+)"/g)].map(m => m[1]))
+  assert.deepEqual(['Nu metal', 'Punk', 'Indie rock', 'Pop'].map(genreWords), ['Nu metal rock', 'Punk rock', 'Indie rock', 'Pop'])
   const also = [...kotlin.slice(kotlin.indexOf('internal fun genreWords')).matchAll(/"([^"]+)" -> "([^"]+)"/g)].map(m => [m[1], m[2]])
   assert.deepEqual([also.length, also.map(([g]) => [g, genreWords(g)]), genreWords('Rock')], [8, also, 'Rock'])
   assert.deepEqual(['  rock ', 'ELETRONICA', 'rock nacional', 'forro  de  rua', ''].map(t => typedGenre(t, ['Rock Nacional'])), ['Rock', 'Eletrônica', 'Rock Nacional', 'Forro de rua', ''])
@@ -220,4 +222,12 @@ test('a instalação leva só o que o programa usa', () => {
   const { build, version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
   assert.match(version, /^\d+\.\d+\.\d+$/)
   assert.deepEqual(build.files.slice(0, 3), ['main/**', 'app/**', 'package.json'])
+})
+
+test('idiomas: nomes em português, sem repetir, e o clipe da música', () => {
+  assert.deepEqual(['', 'pt', 'en', 'es', 'ja', 'zxx'].map(languageName), ['Sem idioma', 'Português', 'Inglês', 'Espanhol', 'Japonês', 'Instrumental'])
+  const names = LANGUAGES.map(languageName)
+  assert.equal(new Set(names).size, names.length)
+  assert.deepEqual(names.filter((n, i) => n.toLowerCase() === LANGUAGES[i]), [])
+  assert.equal(videoUrl({ title: 'Só & você', artist: 'Lia' }), 'https://www.youtube.com/results?search_query=Lia%20S%C3%B3%20%26%20voc%C3%AA%20clipe')
 })

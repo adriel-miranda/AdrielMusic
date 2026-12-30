@@ -30,10 +30,14 @@ sealed interface LyricsTranslation {
 class LyricsTranslator(private val context: Context) {
     private val models by lazy { RemoteModelManager.getInstance() }
 
-    suspend fun translate(text: String, allowDownload: Boolean): LyricsTranslation {
+    /** O código do idioma do texto, ou "und" quando não há certeza. */
+    suspend fun languageOf(text: String): String {
         val identifier = LanguageIdentification.getClient()
-        val tag = try { identifier.identifyLanguage(text).await() } finally { identifier.close() }
-        val source = TranslateLanguage.fromLanguageTag(tag) ?: return LyricsTranslation.UnknownLanguage
+        return try { identifier.identifyLanguage(text).await() } finally { identifier.close() }
+    }
+
+    suspend fun translate(text: String, allowDownload: Boolean): LyricsTranslation {
+        val source = TranslateLanguage.fromLanguageTag(languageOf(text)) ?: return LyricsTranslation.UnknownLanguage
         if (source == TranslateLanguage.PORTUGUESE) return LyricsTranslation.AlreadyPortuguese
         // O inglês já vem com o tradutor.
         val missing = listOf(source, TranslateLanguage.PORTUGUESE).filter { it != TranslateLanguage.ENGLISH }

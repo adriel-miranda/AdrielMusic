@@ -4,6 +4,9 @@ import kotlinx.coroutines.flow.drop
 import com.adrielmusic.app.data.AVATAR_STAGES
 import com.adrielmusic.app.data.Genre
 import com.adrielmusic.app.data.GenreState
+import com.adrielmusic.app.data.Language
+import com.adrielmusic.app.data.LanguageState
+import com.adrielmusic.app.data.languageName
 import kotlinx.coroutines.flow.onEach
 import com.adrielmusic.app.playback.RingtoneMaker
 import com.adrielmusic.app.data.SongEdit
@@ -34,6 +37,7 @@ import com.adrielmusic.app.data.TopSong
 import com.adrielmusic.app.data.albumKey
 import com.adrielmusic.app.data.listeningHistory
 import com.adrielmusic.app.data.pickGenre
+import com.adrielmusic.app.data.pickLanguage
 import com.adrielmusic.app.online.DownloadRequest
 import com.adrielmusic.app.online.OnlineSearch
 import com.adrielmusic.app.playback.PlayerConnection
@@ -73,6 +77,7 @@ data class Library(
     val recentAlbums: List<Album> = emptyList(),
     /** Do que tem mais músicas ao que tem menos; as músicas sem gênero ficam no fim. */
     val genres: List<Genre> = emptyList(),
+    val languages: List<Language> = emptyList(),
     val byId: Map<Long, Song> = emptyMap(),
     val loaded: Boolean = false,
 )
@@ -108,6 +113,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         classifySongs()
+        findLanguages()
         // Sempre que a biblioteca muda, as listas incompletas são conferidas de novo.
         viewModelScope.launch {
             library.filter { it.loaded }.map { lib -> lib.songs.mapTo(HashSet()) { Triple(it.id, it.title, it.artist) } }
@@ -127,15 +133,27 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private fun classifySongs() {
         app.genres.watch(app.scope)
         viewModelScope.launch {
-            settings.map { it.findGenres }.distinctUntilChanged().drop(1).collect { if (it) app.genres.run() }
+            settings.map { it.findGenres to it.hearGenres }.distinctUntilChanged().drop(1).collect { (find, hear) -> if (find || hear) app.genres.run() }
         }
         viewModelScope.launch {
-            app.genres.results.collect { (found, unknown, waiting) ->
+            app.genres.results.collect { (found, unknown, waiting, guessed) ->
                 say(
                     (if (found == 0) "" else "Gênero definido em ${songCount(found)}. ") +
-                        (if (unknown == 0) "" else "${songCount(unknown)} sem gênero: escolha em Biblioteca, Gêneros. ") +
+                        (if (guessed == 0) "" else "A IA deu um palpite em ${songCount(guessed)}. ") +
+                        (if (unknown == 0) "" else if (guessed == 0 && settings.value.hearGenres) "A IA vai ouvir ${songCount(unknown)} sem gênero. " else "${songCount(unknown)} sem gênero: escolha em Biblioteca, Gêneros. ") +
                         if (waiting == 0) "" else "O app continua procurando para ${songCount(waiting)}.",
                 )
+            }
+        }
+    }
+
+    /** Separa as músicas pelo idioma em que são cantadas. */
+    private fun findLanguages() {
+        app.languages.watch(app.scope)
+        viewModelScope.launch { settings.map { it.findLanguages }.distinctUntilChanged().drop(1).collect { if (it) app.languages.run() } }
+        viewModelScope.launch {
+            app.languages.results.collect { (found, unknown) ->
+                say((if (found == 0) "" else "Idioma definido em ${songCount(found)}. ") + if (unknown == 0) "" else "${songCount(unknown)} sem idioma, porque a letra não foi achada: escolha em Biblioteca, Idiomas.")
             }
         }
     }
@@ -262,6 +280,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             val added = repository.sync(addNew = settings.value.autoScan)
             if (added > 0) say(if (added == 1) "1 música nova encontrada no celular." else "$added músicas novas encontradas no celular.")
             // As que ficaram esperando por falta de internet.
+            launch { app.languages.run() }
             app.genres.run()
         }
     }
@@ -292,6 +311,14 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    suspend fun artistPage(name: String): ArtistPage = try {
+        app.artists.of(name)?.let { ArtistPage.Found(it) } ?: ArtistPage.NotFound
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        ArtistPage.Offline
+    }
+
     /** Quantas destas músicas ainda esperam o gênero vir da internet. */
     fun waitingGenre(songs: List<Song>) = if (settings.value.findGenres) songs.count { it.genreState < GenreState.AUTO } else 0
 
@@ -304,6 +331,19 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     songs.size == 1 -> "“${songs[0].title}” agora é $genre."
                     else -> "${songs.size} músicas agora são $genre."
                 } + if (others.isEmpty()) "" else " Também em ${songCount(others.size)} do mesmo artista, sem gênero até agora.",
+            )
+        }
+    }
+
+    /** Quantas destas músicas ainda esperam a letra vir da internet. */
+    fun waitingLanguage(songs: List<Song>) = if (settings.value.findLanguages) songs.count { it.languageState == LanguageState.NEW } else 0
+
+    fun setLanguage(songs: List<Song>, tag: String) {
+        viewModelScope.launch {
+            val others = repository.dao.pickLanguage(songs.map { it.id }, tag)
+            say(
+                (if (songs.size == 1) "“${songs[0].title}”" else songCount(songs.size)) + (if (tag.isEmpty()) ": sem idioma." else ": ${languageName(tag)}.") +
+                    if (others.isEmpty()) "" else " Também em ${songCount(others.size)} que estavam sem idioma.",
             )
         }
     }
@@ -562,6 +602,8 @@ internal fun buildLibrary(songs: List<Song>, sort: SongSort): Library {
         recentlyAdded = songs.sortedByDescending { it.addedAt }.take(20),
         genres = songs.groupBy { it.genre }.map { (name, list) -> Genre(name, list.sortedWith(byTitle)) }
             .sortedWith(compareBy<Genre> { it.name.isEmpty() }.thenByDescending { it.songs.size }.thenBy(collator) { it.name }),
+        languages = songs.groupBy { it.language }.map { (tag, list) -> Language(tag, list.sortedWith(byTitle)) }
+            .sortedWith(compareBy<Language> { it.tag.isEmpty() }.thenByDescending { it.songs.size }.thenBy(collator) { it.name }),
         recentAlbums = albums.filter { a -> a.key.isNotEmpty() && a.songs.any { it.lastPlayedAt > 0 } }
             .sortedByDescending { a -> a.songs.maxOf { it.lastPlayedAt } }.take(6),
         byId = songs.associateBy { it.id },

@@ -31,6 +31,11 @@ data class Song(
     @ColumnInfo(defaultValue = "") val genre: String = "",
     /** De onde veio o gênero; ver [GenreState]. */
     @ColumnInfo(defaultValue = "0") val genreState: Int = GenreState.NEW,
+    /** Se o gênero ainda pode mudar; ver [GenreHint]. */
+    @ColumnInfo(defaultValue = "0") val genreHint: Int = GenreHint.NONE,
+    /** Código do idioma em que é cantada; vazio enquanto não se sabe. */
+    @ColumnInfo(defaultValue = "") val language: String = "",
+    @ColumnInfo(defaultValue = "0") val languageState: Int = LanguageState.NEW,
 ) {
     val isTrimmed get() = trimStartMs > 0 || trimEndMs > 0
     /** Duração do que realmente toca. */

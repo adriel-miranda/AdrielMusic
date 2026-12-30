@@ -175,6 +175,26 @@ test('gênero: escolher pelo menu e achar pela biblioteca e pela pesquisa', { sk
   await page.click('.chip:text-is("Músicas")')
 })
 
+test('idioma: escolher pelo menu e achar pela biblioteca e pela pesquisa', { skip }, async () => {
+  await page.click('.nav:has-text("Biblioteca")')
+  await page.click('.song [aria-label^="Opções de"]')
+  await page.click('.menu button:has-text("idioma")')
+  await page.fill('.window input', 'japon')
+  await page.click('.genre-chips .chip:text-is("Japonês")')
+  await page.click('.window .button:has-text("Salvar")')
+  await until(() => phone.library.songs.filter(s => s.language === 'ja').length === 2, 'idioma não chegou')
+  await page.waitForSelector('text=“A curta”: Japonês. Também em 1 música')
+  await page.click('.chip:has-text("Idiomas")')
+  await page.click('.card-main:has-text("Japonês")')
+  await page.waitForSelector('.song:has-text("B segunda")')
+  await page.fill('.search input', 'japones')
+  await page.waitForSelector('.song:has-text("B segunda")')
+  assert.equal(await page.locator('.song').count(), 2)
+  await page.fill('.search input', '')
+  await page.click('.nav:has-text("Biblioteca")')
+  await page.click('.chip:text-is("Músicas")')
+})
+
 test('uma oscilação curta da rede não para a música', { skip }, async () => {
   phone.speed = 200_000 // pouco mais rápido do que a música: não dá para guardar tudo adiantado
   await play('F longa')

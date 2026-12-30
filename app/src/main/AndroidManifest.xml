@@ -15,6 +15,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
 
+    <!-- Mini player por cima dos outros apps: só se a pessoa ligar e autorizar nas configurações do Android -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+
     <!-- Pedidas somente ao tocar em "Buscar no celular" -->
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
     <uses-permission

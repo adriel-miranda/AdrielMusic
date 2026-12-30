@@ -4,6 +4,7 @@ import android.net.Uri
 import android.os.SystemClock
 import com.adrielmusic.app.data.comparable
 import com.adrielmusic.app.data.knownGenre
+import com.adrielmusic.app.data.mostVoted
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -54,5 +55,5 @@ internal fun artistGenre(json: String, name: String): String? {
         .map { a -> a.optJSONArray("tags").objects().filter { it.optInt("count") > 0 }.mapNotNull { tag -> knownGenre(tag.optString("name"))?.let { it to tag.optInt("count") } } }
         // Entre artistas de mesmo nome, o mais marcado é o mais conhecido.
         .maxByOrNull { tags -> tags.sumOf { it.second } }
-        ?.let { tags -> tags.groupingBy { it.first }.fold(0) { sum, tag -> sum + tag.second }.maxByOrNull { it.value }?.key.orEmpty() }
+        ?.let(::mostVoted)
 }

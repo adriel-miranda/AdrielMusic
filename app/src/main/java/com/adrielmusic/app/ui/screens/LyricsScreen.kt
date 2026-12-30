@@ -41,8 +41,6 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -101,18 +99,18 @@ fun rememberCurrentLine(player: PlayerConnection, state: PlayerState, lines: Lis
 @Composable
 fun LyricsStrip(lines: List<LyricLine>, current: Int, verses: Map<String, String>, modifier: Modifier = Modifier, onOpen: () -> Unit) {
     Column(
-        modifier.fillMaxWidth().height(64.dp).clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = "Abrir letra", onClick = onOpen),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+        modifier.fillMaxWidth().height(56.dp).clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = "Abrir letra", onClick = onOpen),
+        verticalArrangement = Arrangement.Center,
     ) {
         AnimatedContent(current, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "verso") { i ->
-            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.fillMaxWidth()) {
                 Text(
-                    lines.getOrNull(i)?.shown ?: NOTE, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
-                    style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary,
+                    lines.getOrNull(i)?.shown ?: NOTE, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
-                    (if (verses.isEmpty()) lines.getOrNull(i + 1)?.shown else verses[lines.getOrNull(i)?.text]).orEmpty(), Modifier.padding(top = 4.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    (if (verses.isEmpty()) lines.getOrNull(i + 1)?.shown else verses[lines.getOrNull(i)?.text]).orEmpty(), Modifier.padding(top = 2.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
@@ -144,9 +142,6 @@ fun LyricsScreen(
                 }
                 if (result?.getOrNull() != null) IconToggleButton(translate, onTranslate) {
                     Icon(Icons.Rounded.Translate, if (translate) "Mostrar só a letra original" else "Traduzir para o português")
-                }
-                IconButton(player::togglePlay) {
-                    Icon(if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (state.isPlaying) "Pausar" else "Tocar", Modifier.size(30.dp))
                 }
             }
             val lyrics = result?.getOrNull()
@@ -188,7 +183,7 @@ fun LyricsScreen(
                     }
                 }
             }
-            SongProgress(song, state, player, Modifier.align(Alignment.CenterHorizontally).widthIn(max = 520.dp).padding(start = 24.dp, end = 24.dp, bottom = 10.dp))
+            SongProgress(song, state, player, controls = true, modifier = Modifier.align(Alignment.CenterHorizontally).widthIn(max = 520.dp).padding(start = 24.dp, end = 24.dp, bottom = 10.dp))
         }
     }
     if (karaoke && lines.isNotEmpty()) KaraokeScreen(song, lines, current, (translation as? LyricsTranslation.Ready)?.verses.orEmpty(), shift, state, player, karaokeSound, say) { karaoke = false }
