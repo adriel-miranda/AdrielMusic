@@ -14,6 +14,7 @@ Reprodutor de músicas para Android que toca os arquivos do celular, sem interne
 
 - **Biblioteca**: músicas, artistas, álbuns, playlists, favoritas, repetidas e pesquisa. Gravações de voz ficam de fora.
 - **Letra acompanhando a música**, com tradução feita no aparelho e **karaokê** em tela cheia.
+- **Letras sem tempo** também acompanham: o celular ouve a música e encontra cada verso, sem enviar nada.
 - **Karaokê sem a voz do cantor**: na hora ou com uma rede neural que roda no próprio aparelho.
 - **Som**: equalizador, transição suave, volume equilibrado, velocidade e timer para dormir.
 - **Tela própria para televisão**, com capa, letra e próximas músicas.
@@ -118,7 +119,7 @@ Em **Configurações > Mini player sobre outros apps** (`floating/`). Com a mús
 
 ### Letras
 
-O player mostra o verso atual e o próximo, e um cartão embaixo com os versos em volta; um toque abre a letra inteira, que rola sozinha e tem botões discretos de anterior, pausar e próxima. Tocar em um verso leva a música até ele, e **Adiantar/Atrasar letra** corrige a sincronia daquela música. As letras vêm do LRCLIB, pelo título e artista, e ficam guardadas para uso sem internet. Músicas sem os tempos no acervo mostram a letra parada. A busca automática pode ser desligada em Configurações.
+O player mostra o verso atual e o próximo, e um cartão embaixo com os versos em volta; um toque abre a letra inteira, que rola sozinha e tem botões discretos de anterior, pausar e próxima. Tocar em um verso leva a música até ele, e **Adiantar/Atrasar letra** corrige a sincronia daquela música. As letras vêm do LRCLIB, pelo título e artista, e ficam guardadas para uso sem internet. Se o acervo só tem a letra sem os tempos, o próprio celular ouve a música e encontra cada verso (veja **Letra sem tempo**). A busca automática pode ser desligada em Configurações.
 
 O botão de traduzir, na tela da letra, mostra o português embaixo de cada verso. A tradução é feita no aparelho pelo Google ML Kit; o tradutor de cada idioma (cerca de 30 MB) é baixado uma vez, só depois de o usuário aceitar. O ML Kit envia ao Google dados técnicos de uso, sem a letra.
 
@@ -195,7 +196,19 @@ O que a pessoa escolhe no menu da música, em **Gênero**, nunca é trocado pelo
 
 ### Escolha da letra com tempo
 
-O LRCLIB é aberto e tem versões com o tempo errado. `chooseTimed` compara as versões da mesma música, descarta as que contradizem a maioria e fica com a de duração mais próxima. Ao mudar a regra, aumente `Lyrics.RULE`: as letras guardadas são conferidas de novo.
+O LRCLIB é aberto e tem versões com o tempo errado. `chooseTimed` compara as versões da mesma música, descarta as que contradizem a maioria e fica com a de duração mais próxima. Quando não há versão com tempo com o mesmo título, `pickRetitled` procura a mesma música com o título escrito de outro jeito e só aceita se a maior parte dos versos for igual. Ao mudar a regra, aumente `Lyrics.RULE`: as letras guardadas são conferidas de novo.
+
+### Letra sem tempo
+
+Muitas letras do acervo não dizem quando cada verso é cantado. Nelas, a tela da letra oferece baixar uma vez um modelo de fala (cerca de 103 MB, `online/SpeechPack.kt`), e depois tudo acontece no aparelho, sem internet (`playback/VerseTiming.kt`):
+
+1. `VoiceEars.kt` separa a voz com a mesma rede do karaokê.
+2. O modelo de fala dá a chance de cada pedaço de palavra a cada 80 milésimos de segundo.
+3. `VerseAligner.kt` procura o caminho mais provável que passa por todos os versos, na ordem. Fala que não está na letra é ignorada.
+
+O resultado fica guardado com a letra e vale também para o karaokê, a televisão e o computador. Se menos de 35% dos versos forem ouvidos com clareza, a letra continua parada. Medido em 10 músicas livres que já tinham os tempos marcados por pessoas: nas 9 aceitas, de 59% a 98% dos versos ficaram a menos de 1 segundo, descontada a diferença constante de cada música. Voz gritada, coro e muito efeito atrapalham. Há um modelo para o português e outro para inglês, espanhol, francês, alemão, italiano, russo, ucraniano, bielorrusso, polonês e croata.
+
+Os modelos são da NVIDIA (FastConformer), convertidos pelo projeto [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) e baixados da página dele. O de português tem licença CC BY-NC 4.0: **só para uso sem fins comerciais**. Em um computador comum (x86), o ONNX Runtime 1.22 calcula errado com eles; em processadores de celular (ARM), a conta foi conferida.
 
 ### Estatísticas e retrospectiva
 

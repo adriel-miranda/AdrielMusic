@@ -135,6 +135,7 @@ fun AppRoot(
     val progress by vm.importProgress.collectAsStateWithLifecycle()
     val downloads by vm.downloads.collectAsStateWithLifecycle()
     val karaokeWork by vm.karaoke.work.collectAsStateWithLifecycle()
+    val speechBytes by vm.verseTiming.bytes.collectAsStateWithLifecycle()
     val karaokeReady by vm.karaoke.ready.collectAsStateWithLifecycle()
     val computersOn by vm.computers.enabled.collectAsStateWithLifecycle()
     val missingIds by vm.missing.collectAsStateWithLifecycle()
@@ -278,7 +279,7 @@ fun AppRoot(
                     SettingsScreen(
                         settings, library.songs.size, library.songs.count { it.isOnlyCopy }, vm::updateSettings, importActions.pickFiles,
                         importActions.scanDevice, { vm.findMissing { missing = it } }, { vm.removeSongs(library.songs) }, vm::clearListening,
-                        { showEqualizer = true }, { nav.navigate("duplicates") }, { nav.navigate("backup") }, { showTv = true }, computersOn, { nav.navigate("computer") }, karaokeReady.size, karaokeReady.values.sum(), vm.karaoke::deleteAll, { vm.say("Este celular não permite janelas sobre outros apps.") }, nav::navigateUp,
+                        { showEqualizer = true }, { nav.navigate("duplicates") }, { nav.navigate("backup") }, { showTv = true }, computersOn, { nav.navigate("computer") }, karaokeReady.size, karaokeReady.values.sum(), vm.karaoke::deleteAll, speechBytes, vm.verseTiming::deletePacks, { vm.say("Este celular não permite janelas sobre outros apps.") }, nav::navigateUp,
                     )
                 }
                 composable("backup") {
@@ -425,7 +426,7 @@ fun AppRoot(
                     settings.translateLyrics, { on -> vm.updateSettings { it.copy(translateLyrics = on) } }, vm::translateLyrics, ::share, { sharing = it }, vm.karaoke, vm::say,
                     PlayerLinks(
                         library, vm::artistPage, vm::artistPhoto, { name -> setShowPlayer(false); openArtist(name) }, { key -> setShowPlayer(false); openAlbum(key) },
-                        { name -> setShowPlayer(false); openGenre(name) }, { tag -> setShowPlayer(false); openLanguage(tag) }, { showTv = true },
+                        { name -> setShowPlayer(false); openGenre(name) }, { tag -> setShowPlayer(false); openLanguage(tag) }, { showTv = true }, vm.verseTiming,
                     ),
                 )
             } }

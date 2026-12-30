@@ -110,6 +110,8 @@ import com.adrielmusic.app.data.parseLrc
 import com.adrielmusic.app.playback.Karaoke
 import com.adrielmusic.app.playback.PlayerConnection
 import com.adrielmusic.app.playback.PlayerState
+import com.adrielmusic.app.playback.TimingState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.adrielmusic.app.ui.Artwork
 import com.adrielmusic.app.ui.VideoLink
 import com.adrielmusic.app.ui.Equalizer
@@ -206,6 +208,11 @@ fun PlayerScreen(
     LaunchedEffect(song.id, song.title, song.artist, wantLyrics, lyricsAttempt) {
         if (wantLyrics && lyrics?.isSuccess != true) { lyrics = null; lyrics = findLyrics(song) }
     }
+    // Letra sem tempos: o celular ouve a música e encontra os versos.
+    val timing = links.timing?.states?.collectAsStateWithLifecycle()?.value?.get(song.fileKey)
+    val waiting = lyrics?.getOrNull()
+    LaunchedEffect(song.fileKey, waiting?.text, waiting?.synced) { if (waiting != null) links.timing?.start(song, waiting, allowDownload = false) }
+    LaunchedEffect(timing) { if (timing == TimingState.Done && lyrics?.getOrNull()?.synced.isNullOrEmpty()) findLyrics(song).let { if (it.isSuccess) lyrics = it } }
     val synced = lyrics?.getOrNull()?.synced
     val lines = remember(synced) { parseLrc(synced.orEmpty()) }
     // Em uma música cortada, a posição do player começa no corte; os versos contam desde o início do arquivo.
@@ -290,7 +297,8 @@ fun PlayerScreen(
     AnimatedVisibility(showLyrics, enter = slideInVertically { it / 3 } + fadeIn(), exit = slideOutVertically { it / 3 } + fadeOut()) {
         BackHandler { showLyrics = false }
         LyricsScreen(
-            song, lyrics, lines, currentLine, shift, state, player, translate, if (translate) translation else null, onTranslate, { download++ }, karaoke, say,
+            song, lyrics, lines, currentLine, shift, state, player, translate, if (translate) translation else null, onTranslate, { download++ },
+            timing, { waiting?.let { links.timing?.start(song, it, allowDownload = true) } }, { links.timing?.cancel(song.fileKey) }, karaoke, say,
             onOffset = { ms -> lyrics = lyrics?.map { it?.copy(offsetMs = ms) }; onLyricsOffset(song, ms) },
             onRetry = { lyricsAttempt++ }, onShare = onShareLyrics, onClose = { showLyrics = false },
         )

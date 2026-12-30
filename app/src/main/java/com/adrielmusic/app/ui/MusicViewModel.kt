@@ -224,6 +224,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     val sleepTimer get() = app.sleepTimer
     val karaoke get() = app.karaoke
+    val verseTiming get() = app.verseTiming
     val computers get() = app.computers
 
     fun listenOnComputer(on: Boolean) {

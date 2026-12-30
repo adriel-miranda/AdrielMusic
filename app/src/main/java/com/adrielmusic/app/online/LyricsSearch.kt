@@ -17,13 +17,24 @@ import kotlin.math.abs
 object LyricsSearch {
     /** Nulo quando o acervo não tem a letra. */
     suspend fun find(title: String, artist: String, durationMs: Long): FoundLyrics? = withContext(Dispatchers.IO) {
-        val c = URL("https://lrclib.net/api/search?track_name=${Uri.encode(TitleKey(title).display)}&artist_name=${Uri.encode(artist)}").openConnection() as HttpURLConnection
+        val exact = pickLyrics(ask(TitleKey(title).display, artist), title, artist, durationMs)
+        if (exact?.synced != null) return@withContext exact
+        // A mesma música costuma estar no acervo com o título escrito de outro jeito.
+        for (part in titleParts(title)) {
+            val other = try { ask(part, artist) } catch (e: Exception) { if (exact == null) throw e else break }
+            pickRetitled(other, part, title, artist, durationMs, exact?.text)?.let { return@withContext it }
+        }
+        exact
+    }
+
+    private fun ask(title: String, artist: String): String {
+        val c = URL("https://lrclib.net/api/search?track_name=${Uri.encode(title)}&artist_name=${Uri.encode(artist)}").openConnection() as HttpURLConnection
         try {
             c.connectTimeout = 15_000
             c.readTimeout = 20_000
             c.setRequestProperty("User-Agent", "AdrielMusic (Android)")
             if (c.responseCode != 200) throw HttpException(c.responseCode)
-            pickLyrics(c.inputStream.bufferedReader().use { it.readText() }, title, artist, durationMs)
+            return c.inputStream.bufferedReader().use { it.readText() }
         } finally {
             c.disconnect()
         }
@@ -32,6 +43,39 @@ object LyricsSearch {
 
 /** Letra simples e, quando existe, a versão com o tempo de cada verso (formato LRC). */
 data class FoundLyrics(val text: String, val synced: String?)
+
+/** "Rap do Fulano: O Título | Canal" tem três partes; valem as que ainda dizem alguma coisa sozinhas, as maiores primeiro. */
+internal fun titleParts(title: String): List<String> {
+    val whole = comparable(TitleKey(title).display)
+    return title.split(Regex("[|:()\\[\\]\"“”]|\\s[-–—]\\s")).map { it.trim() }.filter { comparable(it).let { p -> p != whole && p.length >= 8 && ' ' in p } }
+        .sortedByDescending { it.length }.distinct().take(2)
+}
+
+/**
+ * A mesma música com outro título. Com a letra na mão ([text]), só serve a versão com tempo em que a maior parte dos
+ * versos é igual; sem ela, a que tem no título a mesma parte e dura o mesmo.
+ */
+internal fun pickRetitled(json: String, part: String, title: String, artist: String, durationMs: Long, text: String?): FoundLyrics? {
+    if (durationMs <= 0) return null
+    val rows = JSONArray(json)
+    val version = TitleKey(title).version
+    val wantedArtist = comparable(artist)
+    val wantedPart = comparable(part)
+    val known = text?.lines()?.map(::comparable)?.filter { it.isNotEmpty() }?.toSet()
+    fun JSONObject.string(key: String) = if (isNull(key)) "" else optString(key).trim()
+    return (0 until rows.length()).mapNotNull { rows.optJSONObject(it) }.mapNotNull { row ->
+        val by = comparable(row.string("artistName"))
+        val gap = abs(row.optDouble("duration", 0.0) * 1000 - durationMs)
+        val lines = parseLrc(row.string("syncedLyrics"))
+        val plain = row.string("plainLyrics").ifEmpty { lines.joinToString("\n") { it.text } }
+        val fits = by.isNotEmpty() && (" $by " in " $wantedArtist " || " $wantedArtist " in " $by ") && TitleKey(row.string("trackName")).version == version && plain.isNotBlank() &&
+            if (known != null) {
+                val verses = lines.map { comparable(it.text) }.filter { it.isNotEmpty() }.toSet()
+                gap <= 5_000 && verses.size > 1 && verses.count { it in known } >= maxOf(verses.size, known.size) * 0.6
+            } else gap <= 2_000 && " $wantedPart " in " ${comparable(row.string("trackName"))} "
+        if (fits) Triple(lines.size > 1, gap, FoundLyrics(plain, row.string("syncedLyrics").takeIf { lines.size > 1 }?.let { withoutCredits(it, title, artist) })) else null
+    }.sortedWith(compareBy({ !it.first }, { it.second })).firstOrNull()?.third
+}
 
 /** A letra da mesma música, com duração parecida; nada é melhor do que a letra errada. */
 internal fun pickLyrics(json: String, title: String, artist: String, durationMs: Long): FoundLyrics? {

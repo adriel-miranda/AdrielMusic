@@ -284,6 +284,10 @@ interface MusicDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun saveLyrics(lyrics: Lyrics)
 
+    /** Tempos encontrados ouvindo a música; não entram no lugar de tempos do acervo nem de outra letra. */
+    @Query("UPDATE lyrics SET synced = :synced WHERE fileKey = :fileKey AND text = :text AND (synced IS NULL OR synced = '')")
+    suspend fun saveVerseTimes(fileKey: String, text: String, synced: String)
+
     @Insert
     suspend fun insertListEntries(entries: List<ListEntry>)
 
@@ -356,7 +360,13 @@ data class Lyrics(
     /** Regra usada na escolha; quando ela melhora, a letra é conferida de novo. */
     @ColumnInfo(defaultValue = "0") val rule: Int = 0,
 ) {
-    companion object { const val RULE = 1 }
+    companion object {
+        const val RULE = 2
+        /** Primeira linha dos tempos que o próprio celular encontrou ouvindo a música. */
+        const val HEARD = "[re:ouvido]"
+        /** O celular ouviu e não conseguiu encontrar os versos: a letra fica sem tempo. */
+        const val NOT_HEARD = "[re:nao ouvido]"
+    }
 }
 
 @Database(entities = [Song::class, Playlist::class, PlaylistSong::class, IgnoredFile::class, Listen::class, ListEntry::class, Lyrics::class, SongLoudness::class], version = 11)

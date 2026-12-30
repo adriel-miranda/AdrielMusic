@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import com.adrielmusic.app.data.Lyrics
 import com.adrielmusic.app.data.LyricLine
 import com.adrielmusic.app.data.Song
+import com.adrielmusic.app.playback.VerseTiming
 import com.adrielmusic.app.data.albumKey
 import com.adrielmusic.app.data.languageName
 import com.adrielmusic.app.data.mainArtist
@@ -39,6 +40,7 @@ import com.adrielmusic.app.ui.songCount
 class PlayerLinks(
     val library: Library, val artistPage: suspend (String) -> ArtistPage, val artistPhoto: suspend (String) -> PhotoState, val onArtist: (String) -> Unit, val onAlbum: (String) -> Unit,
     val onGenre: (String) -> Unit, val onLanguage: (String) -> Unit, val onTv: () -> Unit,
+    val timing: VerseTiming? = null,
 )
 
 private val shape = RoundedCornerShape(16.dp)

@@ -75,6 +75,8 @@ import com.adrielmusic.app.data.lineAt
 import com.adrielmusic.app.playback.Karaoke
 import com.adrielmusic.app.playback.PlayerConnection
 import com.adrielmusic.app.playback.PlayerState
+import com.adrielmusic.app.playback.TimingState
+import com.adrielmusic.app.ui.megabytes
 import kotlinx.coroutines.delay
 import java.util.Locale
 
@@ -125,6 +127,7 @@ private val LyricLine.shown get() = text.ifEmpty { NOTE }
 fun LyricsScreen(
     song: Song, result: Result<Lyrics?>?, lines: List<LyricLine>, current: Int, shift: Long, state: PlayerState, player: PlayerConnection,
     translate: Boolean, translation: LyricsTranslation?, onTranslate: (Boolean) -> Unit, onDownloadTranslator: () -> Unit,
+    timing: TimingState?, onTiming: () -> Unit, onCancelTiming: () -> Unit,
     karaokeSound: Karaoke, say: (String) -> Unit, onOffset: (Long) -> Unit, onRetry: () -> Unit, onShare: (LyricsShare) -> Unit, onClose: () -> Unit,
 ) {
     var picking by rememberSaveable(song.id) { mutableStateOf(false) }
@@ -164,11 +167,14 @@ fun LyricsScreen(
             when {
                 lyrics != null && lines.isNotEmpty() -> {
                     KeepScreenOn(state.isPlaying)
-                    SyncedLyrics(song.id, lines, current, verses, Modifier.weight(1f)) { player.seekTo((it.timeMs + shift).coerceAtLeast(0)) }
+                    SyncedLyrics(song.id, lines, current, verses, lyrics.synced.orEmpty().startsWith(Lyrics.HEARD), Modifier.weight(1f)) { player.seekTo((it.timeMs + shift).coerceAtLeast(0)) }
                     val first = lines.firstOrNull { it.text.isNotEmpty() }
                     SyncAdjust(lyrics.offsetMs, onOffset) { if (first != null) onOffset(player.positionMs + song.trimStartMs - first.timeMs) }
                 }
-                lyrics != null -> PlainLyrics(song.id, lyrics.text, verses, Modifier.weight(1f))
+                lyrics != null -> {
+                    TimingStatus(timing, onTiming, onCancelTiming)
+                    PlainLyrics(song.id, lyrics.text, verses, Modifier.weight(1f))
+                }
                 else -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     if (result == null) {
                         CircularProgressIndicator()
@@ -232,7 +238,7 @@ internal fun KeepScreenOn(on: Boolean) {
 }
 
 @Composable
-private fun SyncedLyrics(songId: Long, lines: List<LyricLine>, current: Int, verses: Map<String, String>, modifier: Modifier, onSeek: (LyricLine) -> Unit) = BoxWithConstraints(modifier) {
+private fun SyncedLyrics(songId: Long, lines: List<LyricLine>, current: Int, verses: Map<String, String>, heard: Boolean, modifier: Modifier, onSeek: (LyricLine) -> Unit) = BoxWithConstraints(modifier) {
     val list = rememberLazyListState()
     val dragged by list.interactionSource.collectIsDraggedAsState()
     // Quem rola a letra com o dedo tem alguns segundos para ler antes de ela voltar ao verso atual.
@@ -264,7 +270,7 @@ private fun SyncedLyrics(songId: Long, lines: List<LyricLine>, current: Int, ver
                 verses[line.text]?.let { Text(it, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodyLarge, color = color) }
             }
         }
-        item { Credit(Modifier.padding(horizontal = 24.dp)) }
+        item { Credit(Modifier.padding(horizontal = 24.dp), heard) }
     }
 }
 
@@ -301,10 +307,37 @@ private fun PlainLyrics(songId: Long, text: String, verses: Map<String, String>,
 }
 
 @Composable
-private fun Credit(modifier: Modifier = Modifier) = Text(
-    "Letra do LRCLIB", modifier.padding(top = 28.dp, bottom = 20.dp),
+private fun Credit(modifier: Modifier = Modifier, heard: Boolean = false) = Text(
+    if (heard) "Letra do LRCLIB. O tempo dos versos foi encontrado pelo celular, ouvindo a música, e pode ter pequenos erros." else "Letra do LRCLIB", modifier.padding(top = 28.dp, bottom = 20.dp),
     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
 )
+
+/** O que falta para uma letra sem tempos acompanhar o canto. */
+@Composable
+private fun TimingStatus(state: TimingState?, onStart: () -> Unit, onCancel: () -> Unit) {
+    val text = when (state) {
+        null, TimingState.Done -> return
+        is TimingState.NeedsDownload -> "Esta letra veio sem o tempo dos versos. O celular pode ouvir a música e encontrar cada um. Baixe uma vez (${megabytes(state.bytes)}); depois funciona sem internet."
+        is TimingState.Downloading -> "Baixando… ${(state.progress * 100).toInt()}%"
+        TimingState.Waiting -> "Esta letra vai acompanhar o canto assim que a música anterior terminar de ser ouvida."
+        is TimingState.Listening -> "Ouvindo a música para a letra acompanhar o canto… ${(state.progress * 100).toInt()}%"
+        TimingState.NotHeard -> "Não consegui entender bem o canto desta música, então a letra fica sem acompanhar."
+        TimingState.UnknownLanguage -> "Ainda não sei acompanhar o canto no idioma desta letra."
+        TimingState.DownloadFailed -> "Não foi possível baixar. Confira a internet e o espaço livre."
+        TimingState.Failed -> "Não foi possível ouvir esta música."
+        TimingState.Cancelled -> "Esta letra está sem o tempo dos versos."
+    }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        when (state) {
+            is TimingState.NeedsDownload -> TextButton(onStart) { Text("Baixar") }
+            is TimingState.Downloading, TimingState.Waiting, is TimingState.Listening -> TextButton(onCancel) { Text("Cancelar") }
+            TimingState.DownloadFailed, TimingState.Failed -> TextButton(onStart) { Text("Tentar de novo") }
+            TimingState.Cancelled -> TextButton(onStart) { Text("Acompanhar") }
+            else -> {}
+        }
+    }
+}
 
 /** O que falta para a tradução aparecer; nada quando ela já está na tela. */
 @Composable

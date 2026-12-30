@@ -106,32 +106,17 @@ class SongGenre(private val context: Context) : GenreListener {
 
         fun patches(mel: List<FloatArray>): List<FloatArray> = mel.chunked(PATCH).filter { it.size == PATCH }.map { frames -> FloatArray(PATCH * MELS) { frames[it / MELS][it % MELS] } }
 
-        /** Muda a taxa com um filtro que corta o que a nova não alcança. */
         fun resample(x: FloatArray, from: Int, to: Int): FloatArray {
             if (from == to) return x
-            val ratio = from.toDouble() / to
-            val cut = min(1.0, 1 / ratio) * 0.97
-            val reach = (16 / cut).toInt()
-            // Os pesos se repetem: 44,1 kHz para 16 kHz tem só 160 posições diferentes.
-            val turns = to / gcd(from, to)
-            val weights = Array(turns) { p ->
-                val shift = p * ratio - (p * ratio).toInt()
-                DoubleArray(2 * reach + 1) { k ->
-                    val t = k - reach - shift
-                    val sinc = if (t == 0.0) 1.0 else sin(PI * cut * t) / (PI * cut * t)
-                    cut * sinc * (0.5 + 0.5 * cos(PI * (t / (reach + 1)).coerceIn(-1.0, 1.0)))
-                }
-            }
-            return FloatArray((x.size / ratio).toInt()) { i ->
-                val w = weights[i % turns]
-                val first = (i.toLong() * from / to).toInt() - reach
+            val weights = SincWeights(from, to)
+            return FloatArray((x.size.toLong() * to / from).toInt()) { i ->
+                val w = weights[i.toLong()]
+                val first = weights.center(i.toLong()).toInt() - weights.reach
                 var sum = 0.0
                 for (k in max(0, -first)..min(w.size - 1, x.size - 1 - first)) sum += w[k] * x[first + k]
                 sum.toFloat()
             }
         }
-
-        private tailrec fun gcd(a: Int, b: Int): Int = if (b == 0) a else gcd(b, a % b)
 
         private fun hz(mel: Double) = if (mel < 15) mel * 200 / 3 else 1000 * exp((mel - 15) * ln(6.4) / 27)
 

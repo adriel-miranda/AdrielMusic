@@ -46,12 +46,13 @@ fun SettingsScreen(
     settings: Settings, songTotal: Int, onlyCopies: Int, update: ((Settings) -> Settings) -> Unit,
     onPickFiles: () -> Unit, onScan: () -> Unit, onCheckFiles: () -> Unit, onClearLibrary: () -> Unit, onClearListening: () -> Unit,
     onEqualizer: () -> Unit, onDuplicates: () -> Unit, onBackup: () -> Unit, onTv: () -> Unit, computersOn: Boolean, onComputer: () -> Unit,
-    karaokes: Int, karaokeBytes: Long, onClearKaraokes: () -> Unit, onNoFloating: () -> Unit, onBack: () -> Unit,
+    karaokes: Int, karaokeBytes: Long, onClearKaraokes: () -> Unit, speechBytes: Long, onClearSpeech: () -> Unit, onNoFloating: () -> Unit, onBack: () -> Unit,
 ) {
     val context = LocalContext.current
     var confirmClear by remember { mutableStateOf(false) }
     var confirmHistory by remember { mutableStateOf(false) }
     var confirmKaraokes by remember { mutableStateOf(false) }
+    var confirmSpeech by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         ScreenBar("Configurações", onBack)
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
@@ -101,6 +102,7 @@ fun SettingsScreen(
             Action("Músicas repetidas", "Encontra cópias da mesma música para você escolher qual manter", onDuplicates)
             Action("Verificar arquivos", "Procura músicas que foram apagadas ou movidas", onCheckFiles)
             if (karaokes > 0) Action("Apagar karaokês preparados", "${songCount(karaokes)}, ${megabytes(karaokeBytes)}") { confirmKaraokes = true }
+            if (speechBytes > 0) Action("Apagar o que acompanha o canto", "${megabytes(speechBytes)}, usados para encontrar o tempo dos versos") { confirmSpeech = true }
             if (songTotal > 0) {
                 Action("Esvaziar biblioteca", songCount(songTotal)) { confirmClear = true }
             }
@@ -111,7 +113,7 @@ fun SettingsScreen(
                 Wordmark(24.sp)
                 Text("Suas músicas, sempre com você!", Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodyLarge)
                 Text(
-                    "Versão ${BuildConfig.VERSION_NAME}\nSuas músicas e playlists ficam somente neste aparelho e tocam sem internet. A internet é usada para pesquisar e baixar músicas, buscar letras e gêneros e baixar o tradutor. A tradução é feita no aparelho pelo Google ML Kit, que envia ao Google dados técnicos de uso, sem a letra.\nA separação de voz do karaokê é feita no aparelho com o modelo Spleeter, da Deezer.\nFonte Montserrat, licença SIL OFL 1.1.",
+                    "Versão ${BuildConfig.VERSION_NAME}\nSuas músicas e playlists ficam somente neste aparelho e tocam sem internet. A internet é usada para pesquisar e baixar músicas, buscar letras e gêneros e baixar o tradutor. A tradução é feita no aparelho pelo Google ML Kit, que envia ao Google dados técnicos de uso, sem a letra.\nA separação de voz do karaokê é feita no aparelho com o modelo Spleeter, da Deezer. O tempo dos versos é encontrado no aparelho com os modelos FastConformer, da NVIDIA, baixados só quando você pede.\nFonte Montserrat, licença SIL OFL 1.1.",
                     Modifier.padding(top = 10.dp), style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -122,6 +124,12 @@ fun SettingsScreen(
         ConfirmDialog(
             "Apagar os karaokês preparados?", "Libera ${megabytes(karaokeBytes)}. As músicas continuam na biblioteca, e o karaokê volta a reduzir a voz na hora.",
             "Apagar", { confirmKaraokes = false }, onClearKaraokes,
+        )
+    }
+    if (confirmSpeech) {
+        ConfirmDialog(
+            "Apagar o que acompanha o canto?", "Libera ${megabytes(speechBytes)}. As letras que já acompanham o canto continuam assim; para as próximas, será preciso baixar de novo.",
+            "Apagar", { confirmSpeech = false }, onClearSpeech,
         )
     }
     if (confirmHistory) {

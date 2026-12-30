@@ -24,8 +24,11 @@ import com.adrielmusic.app.online.ArtistPhotoSearch
 import com.adrielmusic.app.online.LyricsTranslation
 import com.adrielmusic.app.online.LyricsTranslator
 import com.adrielmusic.app.online.SongLyrics
+import com.adrielmusic.app.online.SpeechPacks
 import com.adrielmusic.app.pc.Computers
 import com.adrielmusic.app.playback.Karaoke
+import com.adrielmusic.app.playback.VerseListener
+import com.adrielmusic.app.playback.VerseTiming
 import com.adrielmusic.app.playback.SleepTimer
 import com.adrielmusic.app.playback.SongGenre
 import kotlinx.coroutines.CoroutineScope
@@ -48,6 +51,8 @@ class AdrielMusicApp : Application() {
     val genres by lazy { GenreFinder(repository.dao, repository::readGenre, GenreSearch::ofArtists, { settings.settings.value.findGenres }, { settings.settings.value.hearGenres }, { SongGenre(this) }) }
     private val translator by lazy { LyricsTranslator(this) }
     val lyrics by lazy { SongLyrics(repository.dao, translator) }
+    private val speech by lazy { SpeechPacks(this) }
+    val verseTiming by lazy { VerseTiming(repository.dao, speech, { translator.languageOf(it) }, scope, VerseListener(this, speech)::times) }
     val languages by lazy { LanguageFinder(repository.dao, { lyrics.of(it).getOrThrow()?.text.orEmpty() }, { translator.languageOf(it) }, { settings.settings.value.findLanguages }) }
     val artists by lazy {
         ArtistInfoSearch(File(filesDir, "artists"), { text ->
