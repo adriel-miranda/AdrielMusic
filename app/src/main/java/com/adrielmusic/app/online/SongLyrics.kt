@@ -20,9 +20,7 @@ class SongLyrics(private val dao: MusicDao, private val translator: LyricsTransl
         if (saved?.synced != null && (saved.rule >= Lyrics.RULE || saved.offsetMs != 0L)) return Result.success(saved)
         if (saved == null && song.fileKey in without) return Result.success(null)
         return try {
-            val parts = song.title.split(" - ", limit = 2)
-            val (artist, title) = if (song.artist.isBlank() && parts.size == 2) parts[0] to parts[1] else song.artist to song.title
-            val found = if (artist.isBlank()) null else LyricsSearch.find(title, artist, song.durationMs)
+            val found = search(song)
             val lyrics = when {
                 found == null || (found.synced == null && !saved?.synced.isNullOrEmpty()) -> saved?.copy(synced = saved.synced.orEmpty(), rule = Lyrics.RULE)
                 // A tradução é por verso e continua valendo se os versos forem os mesmos.
@@ -38,6 +36,21 @@ class SongLyrics(private val dao: MusicDao, private val translator: LyricsTransl
         }
     }
 
+    private suspend fun search(song: Song): FoundLyrics? {
+        val parts = song.title.split(" - ", limit = 2)
+        val (artist, title) = if (song.artist.isBlank() && parts.size == 2) parts[0] to parts[1] else song.artist to song.title
+        return if (artist.isBlank()) null else LyricsSearch.find(title, artist, song.durationMs)
+    }
+
+    /** Músicas em que o acervo não tem tempos para emprestar à letra colada. */
+    private val withoutTimes = ConcurrentHashMap.newKeySet<String>()
+
+    /** Só os tempos que o acervo tem, para a letra que a pessoa colou; a letra dela não muda. */
+    suspend fun archivedTimes(song: Song): String? {
+        if (song.fileKey in withoutTimes) return null
+        return search(song)?.synced.also { if (it == null) withoutTimes += song.fileKey }
+    }
+
     /** Guarda a letra que a pessoa colou ou corrigiu; nulo quando não há versos nela. */
     suspend fun write(song: Song, text: String): Lyrics? {
         val new = OwnLyrics.from(song.fileKey, text, dao.lyrics(song.fileKey)) ?: return null
@@ -49,7 +62,7 @@ class SongLyrics(private val dao: MusicDao, private val translator: LyricsTransl
     suspend fun delete(song: Song) { dao.deleteLyrics(song.fileKey); searchAgain(song.fileKey) }
 
     /** As informações mudaram: vale procurar de novo. */
-    fun searchAgain(fileKey: String) { without -= fileKey }
+    fun searchAgain(fileKey: String) { without -= fileKey; withoutTimes -= fileKey }
 
     private fun Lyrics.verseTexts() = parseLrc(synced.orEmpty()).map { it.text }.ifEmpty { text.lines() }
 

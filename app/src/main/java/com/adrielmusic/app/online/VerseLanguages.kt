@@ -77,6 +77,18 @@ internal fun foreignScript(text: String): UnicodeScript? {
     return count.filterKeys { it !in KANA }.maxByOrNull { it.value }?.key
 }
 
+/** O idioma que a própria escrita da letra mostra; nulo quando ela não basta para saber. */
+internal fun singingLanguage(verses: List<String>): String? {
+    val scripts = verses.mapNotNull(::foreignScript)
+    if (scripts.size < verses.size * 0.3) return null
+    return when {
+        UnicodeScript.HANGUL in scripts && scripts.count { it == UnicodeScript.HANGUL } >= scripts.count { it == UnicodeScript.HIRAGANA } -> "ko"
+        UnicodeScript.HIRAGANA in scripts -> "ja"
+        scripts.count { it == UnicodeScript.HAN } * 2 > scripts.size -> "zh"
+        else -> null
+    }
+}
+
 /** Traduções guardadas por versões antigas, que tratavam a letra inteira como um idioma só e deixavam versos sem traduzir. */
 fun isOldTranslation(packed: String): Boolean = !packed.startsWith(TRANSLATION_MARK) && unpackVerses(packed).let { verses ->
     verses.values.any { foreignScript(it) != null } || verses.count { (from, to) -> from.equals(to, true) && from.split(' ').size >= 3 } >= 2

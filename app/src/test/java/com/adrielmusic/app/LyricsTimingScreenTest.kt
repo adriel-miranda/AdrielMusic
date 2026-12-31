@@ -152,4 +152,15 @@ class LyricsTimingScreenTest {
             assertEquals("[00:09.00]certo", db.dao().lyrics("1")!!.synced)
         }
     }
+
+    @Test fun `letra colada ganha os tempos do acervo sem baixar nada`() {
+        runBlocking { db.dao().saveLyrics(plain.copy(rule = Lyrics.OWN)) }
+        open(VerseTiming(db.dao(), packs, { "ja" }, scope, { "[00:01.00]Verso um\n[00:02.00]Verso dois\n[00:03.00]Verso três" }) { _, _, _, _, _ -> error("não devia ouvir") })
+        wait("Letra colocada por você")
+        rule.onNodeWithText("Karaokê").assertExists()
+        val saved = runBlocking { db.dao().lyrics("1") }!!
+        assertEquals(plain.text, saved.text)
+        assertEquals(Lyrics.OWN, saved.rule)
+        assertTrue(saved.synced!!.contains("Verso dois"))
+    }
 }

@@ -52,7 +52,7 @@ class AdrielMusicApp : Application() {
     private val translator by lazy { LyricsTranslator(this) }
     val lyrics by lazy { SongLyrics(repository.dao, translator) }
     private val speech by lazy { SpeechPacks(this) }
-    val verseTiming by lazy { VerseTiming(repository.dao, speech, { translator.languageOf(it) }, scope, VerseListener(this, speech)::times) }
+    val verseTiming by lazy { VerseTiming(repository.dao, speech, { translator.languageOf(it) }, scope, lyrics::archivedTimes, VerseListener(this, speech)::times) }
     val languages by lazy { LanguageFinder(repository.dao, { lyrics.of(it).getOrThrow()?.text.orEmpty() }, { translator.languageOf(it) }, { settings.settings.value.findLanguages }) }
     val artists by lazy {
         ArtistInfoSearch(File(filesDir, "artists"), { text ->

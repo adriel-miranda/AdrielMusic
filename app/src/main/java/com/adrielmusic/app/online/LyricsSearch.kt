@@ -5,12 +5,15 @@ import com.adrielmusic.app.data.LyricLine
 import com.adrielmusic.app.data.TitleKey
 import com.adrielmusic.app.data.comparable
 import com.adrielmusic.app.data.parseLrc
+import com.adrielmusic.app.playback.originalsOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.text.Normalizer
+import java.util.Locale
 import kotlin.math.abs
 
 /** Letras do LRCLIB, um acervo aberto e sem cadastro. Só o título e o artista são enviados. */
@@ -20,9 +23,12 @@ object LyricsSearch {
         val exact = pickLyrics(ask(TitleKey(title).display, artist), title, artist, durationMs)
         if (exact?.synced != null) return@withContext exact
         // A mesma música costuma estar no acervo com o título escrito de outro jeito.
-        for (part in titleParts(title)) {
-            val other = try { ask(part, artist) } catch (e: Exception) { if (exact == null) throw e else break }
-            pickRetitled(other, part, title, artist, durationMs, exact?.text)?.let { return@withContext it }
+        for (part in titleParts(title, artist)) {
+            // Primeiro com o artista do arquivo; depois só pela música, porque o nome dele pode estar em outra escrita.
+            for (by in listOf(artist, null)) {
+                val other = try { ask(part, by) } catch (e: Exception) { if (exact == null) throw e else return@withContext exact }
+                pickRetitled(other, part, title, artist, durationMs, exact?.text)?.let { return@withContext it }
+            }
         }
         // O nome do artista pode estar escrito com uma letra diferente no arquivo ou no acervo.
         exact ?: pickLyrics(ask(TitleKey(title).display, null), title, artist, durationMs, nearArtist = true)
@@ -45,11 +51,34 @@ object LyricsSearch {
 /** Letra simples e, quando existe, a versão com o tempo de cada verso (formato LRC). */
 data class FoundLyrics(val text: String, val synced: String?)
 
-/** "Rap do Fulano: O Título | Canal" tem três partes; valem as que ainda dizem alguma coisa sozinhas, as maiores primeiro. */
-internal fun titleParts(title: String): List<String> {
+private val quoted = Regex("[「『“\"]([^「『“\"」』”]+)[」』”\"]")
+private val divider = Regex("[|｜:：()（）\\[\\]【】〈〉《》「」『』\"“”]|\\s[-–—/／]\\s")
+/** Pedaços de título de vídeo que não dizem nada sobre a música. */
+private val label = Regex("(the |full |official |oficial |clipe |lyrics? |music |video |vídeo |mv |m v |pv |hd |hq |4k |audio |áudio |teaser |ver |version |visualizer |legendado |letra |tradu[cç][aã]o |com |e )+", RegexOption.IGNORE_CASE)
+
+private fun pieces(title: String) = title.split(divider).map { it.trim() }.filter { p -> comparable(p).let { it.isNotEmpty() && !label.matches("$it ") } }
+
+private fun sharesName(a: String, b: String) = a.isNotEmpty() && b.isNotEmpty() && (" $a " in " $b " || " $b " in " $a ")
+
+/**
+ * "Rap do Fulano: O Título | Canal" tem três partes; valem as que ainda dizem alguma coisa sozinhas. Primeiro o que está
+ * entre aspas ou 「」, que costuma ser o nome da música, e depois as maiores.
+ */
+internal fun titleParts(title: String, artist: String = ""): List<String> {
     val whole = comparable(TitleKey(title).display)
-    return title.split(Regex("[|:()\\[\\]\"“”]|\\s[-–—]\\s")).map { it.trim() }.filter { comparable(it).let { p -> p != whole && p.length >= 8 && ' ' in p } }
-        .sortedByDescending { it.length }.distinct().take(2)
+    val by = comparable(artist)
+    val all = pieces(title)
+    val marked = quoted.findAll(title).map { it.groupValues[1].trim() }.toSet()
+    // "Artista - Música": com o nome do artista ao lado, até uma palavra só é um título.
+    val beside = all.any { sharesName(comparable(it), by) }
+    return all.filter { part ->
+        val p = comparable(part)
+        p != whole && p != by && when {
+            foreignScript(p) != null -> p.length >= 2
+            part in marked || beside -> p.length >= 3
+            else -> p.length >= 8 && ' ' in p
+        }
+    }.sortedWith(compareBy({ it !in marked }, { -it.length })).distinct().take(2)
 }
 
 /**
@@ -60,8 +89,9 @@ internal fun pickRetitled(json: String, part: String, title: String, artist: Str
     if (durationMs <= 0) return null
     val rows = JSONArray(json)
     val version = TitleKey(title).version
-    val wantedArtist = comparable(artist)
     val wantedPart = comparable(part)
+    // O título costuma trazer o artista também, às vezes em outra escrita: 美波「カワキヲアメク」MV, de Minami.
+    val wantedArtists = listOf(comparable(artist)) + pieces(title).map(::comparable).filter { it != wantedPart && it.length >= 2 }
     val known = text?.lines()?.map(::comparable)?.filter { it.isNotEmpty() }?.toSet()
     fun JSONObject.string(key: String) = if (isNull(key)) "" else optString(key).trim()
     return (0 until rows.length()).mapNotNull { rows.optJSONObject(it) }.mapNotNull { row ->
@@ -69,13 +99,67 @@ internal fun pickRetitled(json: String, part: String, title: String, artist: Str
         val gap = abs(row.optDouble("duration", 0.0) * 1000 - durationMs)
         val lines = parseLrc(row.string("syncedLyrics"))
         val plain = row.string("plainLyrics").ifEmpty { lines.joinToString("\n") { it.text } }
-        val fits = by.isNotEmpty() && (" $by " in " $wantedArtist " || " $wantedArtist " in " $by ") && TitleKey(row.string("trackName")).version == version && plain.isNotBlank() &&
+        val fits = wantedArtists.any { sharesName(by, it) } && TitleKey(row.string("trackName")).version == version && plain.isNotBlank() &&
             if (known != null) {
                 val verses = lines.map { comparable(it.text) }.filter { it.isNotEmpty() }.toSet()
                 gap <= 5_000 && verses.size > 1 && verses.count { it in known } >= maxOf(verses.size, known.size) * 0.6
-            } else gap <= 2_000 && " $wantedPart " in " ${comparable(row.string("trackName"))} "
+            } else gap <= 2_500 && namesPart(row.string("trackName"), wantedPart)
         if (fits) Triple(lines.size > 1, gap, FoundLyrics(plain, row.string("syncedLyrics").takeIf { lines.size > 1 }?.let { withoutCredits(it, title, artist) })) else null
     }.sortedWith(compareBy({ !it.first }, { it.second })).firstOrNull()?.third
+}
+
+/** Uma palavra só precisa ser o título, e não estar perdida no meio de outro. */
+private fun namesPart(trackName: String, part: String): Boolean {
+    val name = comparable(trackName)
+    return if (' ' in part) " $part " in " $name " else name == part || TitleKey(trackName).name == part || pieces(trackName).any { comparable(it) == part }
+}
+
+/**
+ * Passa os tempos de [lrc] para os versos de uma letra escrita de outro jeito, sem mudar nenhum. Nulo se as duas não
+ * parecem ser a mesma letra.
+ */
+internal fun timesFrom(lrc: String, verses: List<String>): String? {
+    val lines = parseLrc(lrc).filter { it.text.any(Char::isLetter) }
+    fun key(text: String) = comparable(Normalizer.normalize(text, Normalizer.Form.NFKC)).replace(" ", "")
+    val timed = lines.map { key(it.text) }
+    val own = verses.map(::key)
+    fun same(a: String, b: String) = a.isNotEmpty() && (a == b || almostSame(a, b) || minOf(a.length, b.length) >= 6 && minOf(a.length, b.length) * 2 >= maxOf(a.length, b.length) && (a in b || b in a))
+    // A maior sequência de versos iguais, na ordem, para um refrão não receber o tempo do outro.
+    val best = Array(own.size + 1) { IntArray(timed.size + 1) }
+    for (i in own.indices.reversed()) for (j in timed.indices.reversed()) {
+        best[i][j] = maxOf(best[i + 1][j], best[i][j + 1], if (same(own[i], timed[j])) best[i + 1][j + 1] + 1 else 0)
+    }
+    val at = arrayOfNulls<Long>(own.size)
+    var i = 0
+    var j = 0
+    while (i < own.size && j < timed.size) when {
+        same(own[i], timed[j]) && best[i][j] == best[i + 1][j + 1] + 1 -> at[i++] = lines[j++].timeMs
+        best[i + 1][j] >= best[i][j + 1] -> i++
+        else -> j++
+    }
+    val originals = originalsOf(verses)
+    val sung = verses.indices.filter { originals[it] == null && own[it].isNotEmpty() }
+    val matched = at.count { it != null }
+    if (matched < 2 || matched < timed.size * 0.6 || sung.count { at[it] != null } < sung.size * 0.6) return null
+    for (v in verses.indices) originals[v]?.let { at[v] = at[it] }
+    // Um verso dividido de outro jeito fica entre os vizinhos.
+    var v = 0
+    while (v < at.size) {
+        if (at[v] != null) { v++; continue }
+        var end = v
+        while (end < at.size && at[end] == null) end++
+        val from = at.getOrNull(v - 1)
+        val to = at.getOrNull(end)
+        for (k in v until end) at[k] = when {
+            from != null && to != null -> from + (to - from) * (k - v + 1) / (end - v + 1)
+            else -> from ?: to
+        }
+        v = end
+    }
+    // As pausas do acervo continuam valendo.
+    val rests = parseLrc(lrc).filter { it.text.isEmpty() }.map { it.timeMs }
+    val all = verses.indices.map { at[it]!! to verses[it] } + rests.filter { rest -> at.none { it == rest } }.map { it to "" }
+    return all.sortedBy { it.first }.joinToString("\n") { (ms, text) -> "[%02d:%02d.%03d]%s".format(Locale.ROOT, ms / 60_000, ms / 1000 % 60, ms % 1000, text) }
 }
 
 /** A letra da mesma música, com duração parecida; nada é melhor do que a letra errada. */

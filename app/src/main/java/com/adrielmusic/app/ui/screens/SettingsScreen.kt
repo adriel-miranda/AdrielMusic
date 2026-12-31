@@ -113,7 +113,7 @@ fun SettingsScreen(
                 Wordmark(24.sp)
                 Text("Suas músicas, sempre com você!", Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodyLarge)
                 Text(
-                    "Versão ${BuildConfig.VERSION_NAME}\nSuas músicas e playlists ficam somente neste aparelho e tocam sem internet. A internet é usada para pesquisar e baixar músicas, buscar letras e gêneros e baixar o tradutor. A tradução é feita no aparelho pelo Google ML Kit, que envia ao Google dados técnicos de uso, sem a letra.\nA separação de voz do karaokê é feita no aparelho com o modelo Spleeter, da Deezer. O tempo dos versos é encontrado no aparelho com os modelos FastConformer, da NVIDIA, baixados só quando você pede.\nFonte Montserrat, licença SIL OFL 1.1.",
+                    "Versão ${BuildConfig.VERSION_NAME}\nSuas músicas e playlists ficam somente neste aparelho e tocam sem internet. A internet é usada para pesquisar e baixar músicas, buscar letras e gêneros e baixar o tradutor. A tradução é feita no aparelho pelo Google ML Kit, que envia ao Google dados técnicos de uso, sem a letra.\nA separação de voz do karaokê é feita no aparelho com o modelo Spleeter, da Deezer. O tempo dos versos é encontrado no aparelho com os modelos FastConformer, da NVIDIA, e SenseVoice, da Alibaba (FunASR), baixados só quando você pede.\nFonte Montserrat, licença SIL OFL 1.1.",
                     Modifier.padding(top = 10.dp), style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

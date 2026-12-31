@@ -13,6 +13,10 @@ import com.adrielmusic.app.playback.SpeechPieces
 import com.adrielmusic.app.playback.VerseAligner
 import com.adrielmusic.app.playback.VoiceEars
 import com.adrielmusic.app.playback.hearVoice
+import com.adrielmusic.app.online.singingLanguage
+import com.adrielmusic.app.online.timesFrom
+import com.adrielmusic.app.playback.hearAsianVoice
+import com.adrielmusic.app.playback.originalsOf
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -135,7 +139,9 @@ class VerseTimingTest {
         assertEquals(SpeechPack.PORTUGUESE, SpeechPack.of("pt"))
         assertEquals(512 to 256, SpeechPack.of("en")!!.piecesOf("en", 2561))
         assertEquals(1792 to 256, SpeechPack.of("fr")!!.piecesOf("fr", 2561))
-        assertNull(SpeechPack.of("ja"))
+        assertEquals(SpeechPack.ASIAN, SpeechPack.of("ja"))
+        assertEquals(0 to 25_055, SpeechPack.of("ko")!!.piecesOf("ko", 25_055))
+        assertNull(SpeechPack.of("ar"))
         assertNull(SpeechPack.of("und"))
     }
 
@@ -158,5 +164,59 @@ class VerseTimingTest {
         assertNull(pick(null, row("Fogo no Mar", "Lia", 230, verses, true)))
         assertNull(pick(null, row("Fogo no Mar (Ao Vivo)", "Lia", 200, verses, true)))
         assertNull(pick(null, row("Água", "Lia", 200, verses, true)))
+    }
+
+    private val japanese = listOf("未熟 無ジョウ されど", "mijuku mujou saredo", "美しくあれ", "utsukushiku are", "No destiny ふさわしく無い", "no destiny fusawashiku nai", "こんなんじゃきっと", "konnan ja kitto")
+
+    @Test fun `titulo de video traz a musica entre aspas e o artista em outra escrita`() {
+        assertEquals("カワキヲアメク", titleParts("美波「カワキヲアメク」MV", "Minami").first())
+        assertEquals("Monster", titleParts("Skillet - Monster (Official Video)", "Skillet").first())
+        fun pick(artist: String, vararg rows: org.json.JSONObject) = pickRetitled(org.json.JSONArray(rows.toList()).toString(), "カワキヲアメク", "美波「カワキヲアメク」MV", artist, 253_000, null)
+        assertTrue(pick("Minami", row("カワキヲアメク", "美波", 252, japanese, true))!!.synced != null)
+        assertTrue(pick("Minami", row("カワキヲアメク", "Minami (美波)", 252, japanese, true)) != null)
+        // Regravação de outra pessoa, outra duração e outra música do mesmo nome no meio do título.
+        assertNull(pick("Minami", row("カワキヲアメク", "Zeca", 252, japanese, true)))
+        assertNull(pick("Minami", row("カワキヲアメク", "美波", 248, japanese, true)))
+        assertNull(pick("Minami", row("カワキヲアメク 続き", "美波", 253, japanese, true)))
+    }
+
+    @Test fun `letra colada recebe os tempos do acervo sem mudar o texto`() {
+        val archive = "[00:01.00]未熟 無ジョウ されど\n[00:03.00]美しくあれ\n[00:05.00]\n[00:09.00]No destiny ふさわしく無い\n[00:12.00]こんなんじゃきっと"
+        val lines = parseLrc(timesFrom(archive, japanese)!!)
+        assertEquals(japanese, lines.map { it.text }.filter { it.isNotEmpty() })
+        // A pronúncia aparece junto com o verso.
+        assertEquals(listOf(1_000L, 1_000L, 3_000L, 3_000L, 5_000L, 9_000L, 9_000L, 12_000L, 12_000L), lines.map { it.timeMs })
+        // Um verso dividido fica entre os vizinhos; outra letra não recebe tempo nenhum.
+        val split = parseLrc(timesFrom("[00:10.00]primeiro verso\n[00:20.00]segundo verso\n[00:30.00]terceiro verso", listOf("Primeiro verso", "extra", "Segundo verso", "Terceiro verso"))!!)
+        assertEquals(listOf(10_000L, 15_000L, 20_000L, 30_000L), split.map { it.timeMs })
+        assertNull(timesFrom(archive, listOf("outra letra", "sem relação", "com a música", "do acervo")))
+    }
+
+    @Test fun `pronuncia no alfabeto latino nao e cantada de novo`() {
+        assertEquals(listOf(null, 0, null, 2, null, 4, null, 6), originalsOf(japanese))
+        assertEquals(listOf(1, null, 3, null), originalsOf(listOf("mijuku", "未熟", "are", "あれ")))
+        // Um refrão em inglês no meio da letra é cantado.
+        assertEquals(listOf<Int?>(null, null, null, null, null), originalsOf(listOf("未熟", "されど", "あれ", "Baby come back", "きっと")))
+        assertEquals("ja", singingLanguage(japanese))
+        assertEquals("ko", singingLanguage(listOf("보고 싶다", "이렇게", "I miss you")))
+        assertEquals("zh", singingLanguage(listOf("好一朵", "茉莉花")))
+        assertNull(singingLanguage(listOf("Eu fui a 東京", "ontem", "à noite", "de trem")))
+    }
+
+    @Test fun `o modelo asiatico recebe os quadros juntos e devolve um tempo por verso`() {
+        val ears = VoiceEars(kaldi = true) { _, gains -> gains.fill(0f) }
+        repeat(48_000 * 30) { val v = sin(it * 0.1).toFloat() / 4; ears.add(48_000, v, v) }
+        ears.finish()
+        assertEquals(2998, ears.frames.size, 3)
+        val aligner = VerseAligner(pieces, listOf("lua"))
+        val counts = ArrayList<Int>()
+        hearAsianVoice(ears.frames, tokens.size, FloatArray(560), FloatArray(560) { 1f }, aligner, { input, count, take ->
+            assertEquals(560 * count, input.size, 0)
+            counts += count
+            // Notas de qualquer tamanho viram chances.
+            take(java.nio.FloatBuffer.wrap(FloatArray(count * tokens.size) { val t = it / tokens.size; if (tokens[it % tokens.size] == (if (counts.size == 1 && t == 100) "▁lu" else if (counts.size == 1 && t == 101) "a" else "<blk>")) 60f else 40f }))
+        })
+        assertEquals(listOf(350, 250), counts)
+        assertEquals(100, aligner.align().single()!!.start, 0)
     }
 }

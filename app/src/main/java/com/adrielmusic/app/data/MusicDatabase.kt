@@ -361,7 +361,7 @@ data class Lyrics(
     @ColumnInfo(defaultValue = "0") val rule: Int = 0,
 ) {
     companion object {
-        const val RULE = 2
+        const val RULE = 3
         /** Colada ou corrigida pela pessoa: nunca é trocada por uma busca. */
         const val OWN = 1_000
         /** Primeira linha dos tempos que o próprio celular encontrou ouvindo a música. */

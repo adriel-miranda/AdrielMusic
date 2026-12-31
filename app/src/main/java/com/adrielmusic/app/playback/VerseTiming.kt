@@ -9,6 +9,8 @@ import com.adrielmusic.app.data.MusicDao
 import com.adrielmusic.app.data.Song
 import com.adrielmusic.app.online.SpeechPack
 import com.adrielmusic.app.online.SpeechPacks
+import com.adrielmusic.app.online.singingLanguage
+import com.adrielmusic.app.online.timesFrom
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -23,6 +25,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.nio.FloatBuffer
+import java.nio.IntBuffer
 import java.nio.LongBuffer
 
 /** Em que pé está a busca pelo tempo de cada verso de uma música. */
@@ -46,6 +49,8 @@ sealed interface TimingState {
  */
 class VerseTiming(
     private val dao: MusicDao, private val packs: SpeechPacks, private val languageOf: suspend (String) -> String, private val scope: CoroutineScope,
+    /** A letra com tempos que o acervo tem para esta música, no formato LRC; nulo se não houver. */
+    private val archived: suspend (Song) -> String? = { null },
     /** Devolve a letra no formato LRC, ou nulo quando não deu para ouvir bem. */
     private val listen: suspend (Song, SpeechPack, String, List<String>, (Float) -> Unit) -> String?,
 ) {
@@ -68,7 +73,7 @@ class VerseTiming(
 
     private fun show(fileKey: String, state: TimingState) = _states.update { it + (fileKey to state) }
 
-    /** Começa a ouvir, se a letra precisar. Sem [allowDownload], a internet não é usada: só avisa que falta o modelo. */
+    /** Começa a ouvir, se a letra precisar. Sem [allowDownload], nenhum modelo é baixado: só avisa que falta. */
     fun start(song: Song, lyrics: Lyrics, allowDownload: Boolean) {
         val key = song.fileKey
         if (lyrics.synced == Lyrics.NOT_HEARD) return show(key, TimingState.NotHeard)
@@ -97,7 +102,15 @@ class VerseTiming(
     private suspend fun time(song: Song, lyrics: Lyrics, allowDownload: Boolean): TimingState {
         val key = song.fileKey
         val verses = VerseAligner.versesOf(lyrics.text)
-        val language = languageOf(verses.joinToString("\n")).substringBefore('-')
+        // A letra colada pela pessoa pode existir no acervo já com os tempos: são melhores do que os ouvidos.
+        if (lyrics.rule == Lyrics.OWN) {
+            val timed = try { archived(song) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+            timed?.let { timesFrom(it, verses) }?.let {
+                dao.saveVerseTimes(key, lyrics.text, it)
+                return TimingState.Done
+            }
+        }
+        val language = singingLanguage(verses) ?: languageOf(verses.joinToString("\n")).takeIf { !it.endsWith("-Latn") }.orEmpty().substringBefore('-')
         val pack = SpeechPack.of(language) ?: return TimingState.UnknownLanguage
         if (!allowDownload && !packs.has(pack)) return TimingState.NeedsDownload(pack.bytes)
         show(key, TimingState.Waiting)
@@ -138,8 +151,9 @@ class VerseTiming(
 class VerseListener(private val context: Context, private val packs: SpeechPacks) {
     suspend fun times(song: Song, pack: SpeechPack, language: String, verses: List<String>, onProgress: (Float) -> Unit): String? = withContext(Dispatchers.Default) {
         if (song.durationMs > LONGEST_MS) return@withContext null
+        val asian = pack == SpeechPack.ASIAN
         val voice = SeparationModel(context).use { model ->
-            val ears = VoiceEars(model::mask)
+            val ears = VoiceEars(asian, model::mask)
             var heardMs = 0.0
             readPcm(context, song, listOf(0L to Long.MAX_VALUE), {}) { rate, channels, next, samples ->
                 repeat(samples / channels) {
@@ -157,17 +171,30 @@ class VerseListener(private val context: Context, private val packs: SpeechPacks
         ensureActive()
         val tokens = packs.tokens(pack).readLines().filter { it.isNotBlank() }.map { it.substringBeforeLast(' ') }
         val (from, count) = pack.piecesOf(language, tokens.size)
-        val aligner = VerseAligner(SpeechPieces(tokens, from, count), verses)
+        val originals = if (asian) originalsOf(verses) else verses.map { null }
+        val aligner = VerseAligner(SpeechPieces(tokens, from, count), verses.mapIndexed { i, verse -> if (originals[i] == null) verse else "" })
         val environment = OrtEnvironment.getEnvironment()
         OrtSession.SessionOptions().use { options ->
             options.setIntraOpNumThreads(Runtime.getRuntime().availableProcessors().coerceIn(1, 4))
             options.addConfigEntry("session.intra_op.allow_spinning", "0")
             environment.createSession(packs.model(pack).path, options).use { session ->
-                hearVoice(voice, tokens.size, aligner, { input, length -> ensureActive(); session.ask(environment, input, length) }) { onProgress(SEPARATING + (0.97f - SEPARATING) * it) }
+                val progress = { done: Float -> onProgress(SEPARATING + (0.97f - SEPARATING) * done) }
+                if (asian) {
+                    val about = session.metadata.customMetadata
+                    fun numbers(name: String) = about.getValue(name).split(',').map { it.toFloat() }.toFloatArray()
+                    val code = about.getValue("lang_$language").toInt()
+                    val plain = about.getValue("without_itn").toInt()
+                    hearAsianVoice(voice, tokens.size, numbers("neg_mean"), numbers("inv_stddev"), aligner, { input, length, take -> ensureActive(); session.askAsian(environment, input, length, code, plain, tokens.size, take) }, progress)
+                } else {
+                    hearVoice(voice, tokens.size, aligner, { input, length -> ensureActive(); session.ask(environment, input, length) }, progress)
+                }
             }
         }
         onProgress(0.97f)
-        aligner.align { ensureActive() }.takeIf(VerseAligner::trusted)?.let { VerseAligner.toLrc(verses, it) }
+        val heard = aligner.align { ensureActive() }
+        if (!VerseAligner.trusted(heard, pack.enough)) return@withContext null
+        // A pronúncia de um verso aparece junto com ele.
+        VerseAligner.toLrc(verses, heard.mapIndexed { i, own -> originals[i]?.let(heard::get) ?: own }, if (asian) ASIAN_FRAME_MS else VerseAligner.FRAME_MS)
     }
 
     private companion object {
@@ -188,3 +215,20 @@ internal fun OrtSession.ask(environment: OrtEnvironment, input: FloatArray, leng
             }
         }
     }
+
+/** A mesma pergunta ao SenseVoice. As respostas são lidas direto da memória dele: são 25 mil notas a cada 60 milésimos. */
+internal fun OrtSession.askAsian(environment: OrtEnvironment, input: FloatArray, length: Int, language: Int, plain: Int, answers: Int, take: (FloatBuffer) -> Unit) {
+    fun number(value: Int) = OnnxTensor.createTensor(environment, IntBuffer.wrap(intArrayOf(value)), longArrayOf(1))
+    OnnxTensor.createTensor(environment, FloatBuffer.wrap(input), longArrayOf(1, length.toLong(), (input.size / length).toLong())).use { sound ->
+        number(length).use { size ->
+            number(language).use { spoken ->
+                number(plain).use { style ->
+                    run(mapOf("x" to sound, "x_length" to size, "language" to spoken, "text_norm" to style)).use { answer ->
+                        // As quatro primeiras respostas são o idioma, a emoção, o tipo de som e o estilo do texto.
+                        take((answer.get(0) as OnnxTensor).byteBuffer.asFloatBuffer().apply { position(4 * answers) }.slice())
+                    }
+                }
+            }
+        }
+    }
+}

@@ -205,7 +205,9 @@ O LRCLIB é aberto e tem versões com o tempo errado. `chooseTimed` compara as v
 
 ### Letra que o acervo não tem
 
-Quando o LRCLIB não tem a letra, vale para qualquer música: **Procurar na internet** abre no navegador uma pesquisa com o título e o artista, e **Colar letra** traz o texto copiado, que pode ser conferido antes de salvar (`OwnLyrics.kt`, `OwnLyricsScreen.kt`). Depois, o celular ouve a música e encontra o tempo de cada verso, como explicado abaixo. **Corrigir ou trocar a letra**, no fim de qualquer letra, muda palavras erradas; com o mesmo número de versos, os tempos continuam. A letra da pessoa fica na cópia de segurança e nenhuma busca entra no lugar dela.
+Quando o LRCLIB não tem a letra, vale para qualquer música: **Procurar na internet** abre no navegador uma pesquisa com o título e o artista, e **Colar letra** traz o texto copiado, que pode ser conferido antes de salvar (`OwnLyrics.kt`, `OwnLyricsScreen.kt`). Depois, o app procura no acervo os tempos para a letra colada, sem mudar o texto dela; se não houver, o celular ouve a música e encontra o tempo de cada verso, como explicado abaixo. **Corrigir ou trocar a letra**, no fim de qualquer letra, muda palavras erradas; com o mesmo número de versos, os tempos continuam. A letra da pessoa fica na cópia de segurança e nenhuma busca entra no lugar dela.
+
+A busca entende títulos de vídeo: em 美波「カワキヲアメク」MV, o que está entre 「」 ou aspas é tratado como o nome da música, e o resto também vale como artista, porque o nome dele pode estar em outra escrita.
 
 A letra não é escrita por inteligência artificial: em 6 músicas livres medidas, os modelos que cabem em um celular erraram de 21% a 84% das palavras.
 
@@ -217,9 +219,13 @@ Muitas letras do acervo não dizem quando cada verso é cantado. Nelas, a tela d
 2. O modelo de fala dá a chance de cada pedaço de palavra a cada 80 milésimos de segundo.
 3. `VerseAligner.kt` procura o caminho mais provável que passa por todos os versos, na ordem. Fala que não está na letra é ignorada.
 
-O resultado fica guardado com a letra e vale também para o karaokê, a televisão e o computador. Se menos de 35% dos versos forem ouvidos com clareza, a letra continua parada. Medido em 10 músicas livres que já tinham os tempos marcados por pessoas: nas 9 aceitas, de 59% a 98% dos versos ficaram a menos de 1 segundo, descontada a diferença constante de cada música. Voz gritada, coro e muito efeito atrapalham. Há um modelo para o português e outro para inglês, espanhol, francês, alemão, italiano, russo, ucraniano, bielorrusso, polonês e croata.
+O resultado fica guardado com a letra e vale também para o karaokê, a televisão e o computador. Se menos de 35% dos versos forem ouvidos com clareza, a letra continua parada. Medido em 10 músicas livres que já tinham os tempos marcados por pessoas: nas 9 aceitas, de 59% a 98% dos versos ficaram a menos de 1 segundo, descontada a diferença constante de cada música. Voz gritada, coro e muito efeito atrapalham.
 
-Os modelos são da NVIDIA (FastConformer), convertidos pelo projeto [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) e baixados da página dele. O de português tem licença CC BY-NC 4.0: **só para uso sem fins comerciais**. Em um computador comum (x86), o ONNX Runtime 1.22 calcula errado com eles; em processadores de celular (ARM), a conta foi conferida.
+Há um modelo para japonês, coreano, mandarim e cantonês (163 MB). Foi medido em 7 músicas livres em inglês, que ele também entende: em 6 delas, de 86% a 100% dos versos ficaram a menos de 1 segundo, descontada a diferença constante; na outra, 70%. Com a letra de outra música, nenhum verso soou claro, e por isso nele bastam 15%. O canto em japonês e em coreano não foi medido, por falta de gravações livres com a letra marcada. A pronúncia no alfabeto latino (romaji), quando vem junto, aparece com o verso dela.
+
+Há também um modelo para o português e outro para inglês, espanhol, francês, alemão, italiano, russo, ucraniano, bielorrusso, polonês e croata.
+
+Os modelos são da NVIDIA (FastConformer) e, no caso dos idiomas asiáticos, da Alibaba ([SenseVoice](https://github.com/FunAudioLLM/SenseVoice), com a licença de modelos do FunASR), convertidos pelo projeto [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) e baixados da página dele. O de português tem licença CC BY-NC 4.0: **só para uso sem fins comerciais**. Em um computador comum (x86), o ONNX Runtime 1.22 calcula errado com eles; em processadores de celular (ARM), a conta foi conferida.
 
 ### Estatísticas e retrospectiva
 

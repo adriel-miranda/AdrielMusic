@@ -337,7 +337,7 @@ private fun TimingStatus(state: TimingState?, onStart: () -> Unit, onCancel: () 
         TimingState.Waiting -> "Esta letra vai acompanhar o canto assim que a música anterior terminar de ser ouvida."
         is TimingState.Listening -> "Ouvindo a música para a letra acompanhar o canto… ${(state.progress * 100).toInt()}%"
         TimingState.NotHeard -> "Não consegui entender bem o canto desta música, então a letra fica sem acompanhar."
-        TimingState.UnknownLanguage -> "Ainda não sei acompanhar o canto no idioma desta letra."
+        TimingState.UnknownLanguage -> "Esta letra veio sem o tempo dos versos, e não sei ouvir este idioma. Se você achar a letra com os tempos (LRC), pode colar em “Corrigir ou trocar a letra”."
         TimingState.DownloadFailed -> "Não foi possível baixar. Confira a internet e o espaço livre."
         TimingState.Failed -> "Não foi possível ouvir esta música."
         TimingState.Cancelled -> "Esta letra está sem o tempo dos versos."
