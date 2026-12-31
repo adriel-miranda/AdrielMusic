@@ -6,6 +6,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.os.Build
 import android.provider.Settings
 import android.view.Gravity
@@ -34,6 +35,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 /** O que está tocando, para a cápsula e o cartão. */
 data class FloatingSong(val title: String, val artist: String, val artworkPath: String?, val playing: Boolean)
@@ -90,7 +92,7 @@ class FloatingPlayer(private val service: Service, private val player: Player, p
         val next = FloatingWindow(service, song)
         next.view.setContent { FloatingContent(next, app.settings, player, ::openApp) { dismissed = true; hide() } }
         // O Android pode retirar a autorização entre a conferência e este ponto.
-        if (runCatching { windows.addView(next.view, params(service, windows)) }.isSuccess) window = next else next.close()
+        if (runCatching { windows.addView(next.view, params(next.spot)) }.isSuccess) window = next else next.close()
     }
 
     private fun hide() {
@@ -148,11 +150,19 @@ internal class FloatingWindow(context: Context, song: FloatingSong) : SavedState
         if (Build.VERSION.SDK_INT >= 30) clear = view.rootWindowInsets?.isVisible(WindowInsets.Type.statusBars()) ?: true
     }
 
-    /** O Android limita a 320 dp uma janela de largura automática; o cartão precisa pedir a sua. */
+    /** Onde a cápsula cabe na barra de status deste aparelho. */
+    val spot = capsuleSpot(context)
+
+    /**
+     * O Android limita a 320 dp uma janela de largura automática; o cartão precisa pedir a sua. Ele também desce
+     * para baixo da barra de status, onde os botões recebem os toques.
+     */
     fun resize(width: Int) {
         val params = view.layoutParams as? WindowManager.LayoutParams ?: return
-        if (params.width == width || !view.isAttachedToWindow) return
+        val y = if (width == WindowManager.LayoutParams.WRAP_CONTENT) spot.top else spot.bar
+        if ((params.width == width && params.y == y) || !view.isAttachedToWindow) return
         params.width = width
+        params.y = y
         view.context.getSystemService(WindowManager::class.java).updateViewLayout(view, params)
     }
 
@@ -167,23 +177,45 @@ internal class FloatingWindow(context: Context, song: FloatingSong) : SavedState
     fun close() { registry.currentState = Lifecycle.State.DESTROYED }
 }
 
-private fun params(context: Context, windows: WindowManager) = WindowManager.LayoutParams(
+private fun params(spot: CapsuleSpot) = WindowManager.LayoutParams(
     WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
         WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
     PixelFormat.TRANSLUCENT,
 ).apply {
     gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-    // O Android entrega à barra de status os toques feitos sobre ela; por isso a cápsula fica logo abaixo.
-    y = statusBar(context, windows)
+    y = spot.top
     if (Build.VERSION.SDK_INT >= 28) layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
     if (Build.VERSION.SDK_INT >= 30) fitInsetsTypes = 0
     title = "AdrielMusic"
 }
 
-private fun statusBar(context: Context, windows: WindowManager): Int {
-    if (Build.VERSION.SDK_INT >= 30) return windows.maximumWindowMetrics.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars() or WindowInsets.Type.displayCutout()).top
+/**
+ * O lugar da cápsula, em pixels: [width] por [height], com o centro em [center]. [top] é onde a janela começa e
+ * [bar], onde a barra de status termina. O Android entrega à barra os toques feitos sobre ela; por isso a janela
+ * continua por [reach] abaixo da barra, sem desenhar nada, para receber o toque que abre os controles.
+ */
+internal data class CapsuleSpot(val top: Int, val bar: Int, val width: Int, val height: Int, val center: Int, val reach: Int)
+
+/** [camera] é o recorte da tela que fica no meio do alto, se houver: a capa e as barrinhas ficam dos lados dele. */
+internal fun capsuleSpot(bar: Int, density: Float, camera: Rect?): CapsuleSpot {
+    fun dp(value: Int) = (value * density).toInt()
+    // Um recorte largo ocupa o espaço dos ícones, e uma barra muito baixa não comporta a cápsula: aí ela fica logo abaixo.
+    if (bar < dp(20) || camera != null && camera.width() > dp(60)) return CapsuleSpot(bar, bar, dp(104), dp(34), dp(17), 0)
+    val height = (bar - dp(6)).coerceAtMost(dp(30))
+    val center = (camera?.centerY() ?: (bar / 2)).coerceIn(height / 2, bar - height / 2)
+    return CapsuleSpot(0, bar, maxOf(dp(74), (camera?.width() ?: 0) + dp(54)), height, center, dp(14))
+}
+
+private fun capsuleSpot(context: Context): CapsuleSpot {
+    val density = context.resources.displayMetrics.density
+    if (Build.VERSION.SDK_INT >= 30) {
+        val metrics = context.getSystemService(WindowManager::class.java).maximumWindowMetrics
+        val bar = metrics.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars() or WindowInsets.Type.displayCutout()).top
+        val camera = metrics.windowInsets.displayCutout?.boundingRectTop?.takeIf { !it.isEmpty && abs(it.centerX() - metrics.bounds.centerX()) < 40 * density }
+        return capsuleSpot(bar, density, camera)
+    }
     @SuppressLint("InternalInsetResource", "DiscouragedApi")
     val id = context.resources.getIdentifier("status_bar_height", "dimen", "android")
-    return if (id != 0) context.resources.getDimensionPixelSize(id) else (24 * context.resources.displayMetrics.density).toInt()
+    return capsuleSpot(if (id != 0) context.resources.getDimensionPixelSize(id) else (24 * density).toInt(), density, null)
 }

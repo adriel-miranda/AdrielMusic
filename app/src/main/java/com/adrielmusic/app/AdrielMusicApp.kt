@@ -57,7 +57,7 @@ class AdrielMusicApp : Application() {
     val artists by lazy {
         ArtistInfoSearch(File(filesDir, "artists"), { text ->
             // Uma linha por vez, para os parágrafos continuarem separados.
-            val lines = (translator.translate(text, false) as? LyricsTranslation.Ready)?.verses
+            val lines = (translator.translateText(text, false) as? LyricsTranslation.Ready)?.verses
             lines?.let { text.lines().joinToString("\n") { line -> it[line.trim()] ?: line } }
         })
     }

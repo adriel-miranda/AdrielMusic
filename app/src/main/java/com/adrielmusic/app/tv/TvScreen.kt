@@ -33,6 +33,7 @@ import com.adrielmusic.app.data.LyricLine
 import com.adrielmusic.app.data.Song
 import com.adrielmusic.app.data.ThemeMode
 import com.adrielmusic.app.data.parseLrc
+import com.adrielmusic.app.online.isOldTranslation
 import com.adrielmusic.app.online.unpackVerses
 import com.adrielmusic.app.playback.PlayerState
 import com.adrielmusic.app.ui.AdrielMusicTheme
@@ -84,7 +85,7 @@ private fun NowPlaying(vm: MusicViewModel, song: Song, state: PlayerState, songs
     val lyrics by remember(song.fileKey) { vm.savedLyrics(song) }.collectAsStateWithLifecycle(null)
     LaunchedEffect(song.id, song.title, song.artist) { vm.lyrics(song) }
     val found = lyrics
-    LaunchedEffect(found?.text, translate) { if (translate && found != null && found.translation == null) vm.translateLyrics(song, found, allowDownload = false) }
+    LaunchedEffect(found?.text, translate) { if (translate && found != null && found.translation?.let(::isOldTranslation) != false) vm.translateLyrics(song, found, allowDownload = false) }
     val lines = remember(found?.synced) { parseLrc(found?.synced.orEmpty()) }
     val verses = remember(found?.translation, translate) { if (translate) unpackVerses(found?.translation.orEmpty()) else emptyMap() }
     val current = rememberCurrentLine(vm.player, state, lines, (found?.offsetMs ?: 0) - song.trimStartMs)

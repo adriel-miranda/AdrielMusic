@@ -120,13 +120,13 @@ A foto do alto da página do artista e do cartão **Sobre o artista** é da mesm
 
 ### Mini player sobre outros apps
 
-Em **Configurações > Mini player sobre outros apps** (`floating/`). Com a música tocando e o app fora da tela, uma cápsula fica logo abaixo da barra de status, porque o Android não entrega a outro app os toques feitos sobre essa barra. Um toque abre o cartão com o tempo e os controles; arrastar a cápsula para cima a tira até o app ser aberto de novo. Some um minuto depois de pausar, com o celular deitado e em tela cheia. Precisa da autorização "Sobrepor a outros apps", que só pode ser dada nas configurações do Android. No Android 15 ou mais novo, um app instalado por APK pode ter de ser liberado antes em **Informações do app > ⋮ > Permitir configurações restritas**.
+Em **Configurações > Mini player sobre outros apps** (`floating/`). Com a música tocando e o app fora da tela, uma cápsula fica no meio da barra de status, em volta da câmera quando ela é central. O Android não entrega a outro app os toques feitos sobre essa barra; por isso, uma faixa estreita e invisível logo abaixo da cápsula recebe o toque. Em telas com recorte largo, a cápsula inteira fica abaixo da barra. O toque abre o cartão com o tempo e os controles; arrastar a cápsula para cima a tira até o app ser aberto de novo. Some um minuto depois de pausar, com o celular deitado e em tela cheia. Precisa da autorização "Sobrepor a outros apps", que só pode ser dada nas configurações do Android. No Android 15 ou mais novo, um app instalado por APK pode ter de ser liberado antes em **Informações do app > ⋮ > Permitir configurações restritas**.
 
 ### Letras
 
 O player mostra o verso atual e o próximo, e um cartão embaixo com os versos em volta; um toque abre a letra inteira, que rola sozinha e tem botões discretos de anterior, pausar e próxima. Tocar em um verso leva a música até ele, e **Adiantar/Atrasar letra** corrige a sincronia daquela música. As letras vêm do LRCLIB, pelo título e artista, e ficam guardadas para uso sem internet. Se o acervo só tem a letra sem os tempos, o próprio celular ouve a música e encontra cada verso (veja **Letra sem tempo**). A busca automática pode ser desligada em Configurações.
 
-O botão de traduzir, na tela da letra, mostra o português embaixo de cada verso. A tradução é feita no aparelho pelo Google ML Kit; o tradutor de cada idioma (cerca de 30 MB) é baixado uma vez, só depois de o usuário aceitar. O ML Kit envia ao Google dados técnicos de uso, sem a letra.
+O botão de traduzir, na tela da letra, mostra o português embaixo de cada verso. Músicas que misturam idiomas são traduzidas verso a verso, cada um do seu (`online/VerseLanguages.kt`). A tradução é feita no aparelho pelo Google ML Kit; o tradutor de cada idioma (cerca de 30 MB) é baixado uma vez, só depois de o usuário aceitar. O ML Kit envia ao Google dados técnicos de uso, sem a letra.
 
 ### Karaokê sem a voz
 

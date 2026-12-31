@@ -55,7 +55,7 @@ class SongLyrics(private val dao: MusicDao, private val translator: LyricsTransl
 
     /** Tradução guardada ou feita agora no aparelho. */
     suspend fun translate(song: Song, lyrics: Lyrics, allowDownload: Boolean): LyricsTranslation {
-        lyrics.translation?.let { return LyricsTranslation.Ready(unpackVerses(it)) }
+        lyrics.translation?.takeIf { !isOldTranslation(it) }?.let { return LyricsTranslation.Ready(unpackVerses(it)) }
         return try {
             // Pela letra com tempo, quando existe: é ela que aparece na tela.
             val verses = parseLrc(lyrics.synced.orEmpty()).joinToString("\n") { it.text }.ifBlank { lyrics.text }

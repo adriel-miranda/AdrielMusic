@@ -10,6 +10,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -71,7 +72,7 @@ internal fun FloatingContent(window: FloatingWindow, store: SettingsStore, playe
     AdrielMusicTheme(settings.theme, settings.accent) {
         PlayerTheme(song.artworkPath) {
             if (window.open) FloatingCard(song, player, width, { window.open = false }) { window.open = false; onOpenApp() }
-            else FloatingCapsule(song, settings.visualEffects, { window.open = true }, onDismiss)
+            else FloatingCapsule(song, window.spot, settings.visualEffects, { window.open = true }, onDismiss)
         }
     }
 }
@@ -84,15 +85,24 @@ private fun Modifier.onSwipeUp(action: () -> Unit) = pointerInput(Unit) {
     }
 }
 
-/** Fechado: a capa e as barrinhas do som. */
+/** Fechado: a capa e as barrinhas do som, no meio da barra de status. O espaço entre elas é o da câmera. */
 @Composable
-internal fun FloatingCapsule(song: FloatingSong, effects: Boolean, onOpen: () -> Unit, onDismiss: () -> Unit) = Surface(
-    Modifier.onSwipeUp(onDismiss).semantics { contentDescription = "Tocando ${song.title}. Toque para abrir os controles" }.clickable(role = Role.Button, onClick = onOpen),
-    shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-) {
-    Row(Modifier.width(104.dp).height(34.dp).padding(start = 5.dp, end = 12.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-        Artwork(song.artworkPath, song.title, Modifier.size(24.dp), RoundedCornerShape(7.dp), iconSize = 14.dp)
-        Equalizer(song.playing && effects, Modifier.width(30.dp).height(16.dp), bars = 5)
+internal fun FloatingCapsule(song: FloatingSong, spot: CapsuleSpot, effects: Boolean, onOpen: () -> Unit, onDismiss: () -> Unit) = with(LocalDensity.current) {
+    val height = spot.height.toDp()
+    Box(
+        Modifier.width(spot.width.toDp()).height((if (spot.reach > 0) spot.bar + spot.reach else spot.height).toDp()).onSwipeUp(onDismiss)
+            .semantics { contentDescription = "Tocando ${song.title}. Toque para abrir os controles" }
+            .clickable(remember { MutableInteractionSource() }, indication = null, role = Role.Button, onClick = onOpen),
+    ) {
+        Surface(
+            Modifier.padding(top = (spot.center - spot.height / 2).coerceAtLeast(0).toDp()).fillMaxWidth().height(height),
+            shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        ) {
+            Row(Modifier.padding(start = 5.dp, end = 9.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                Artwork(song.artworkPath, song.title, Modifier.size(height - 10.dp), RoundedCornerShape(6.dp), iconSize = 12.dp)
+                Equalizer(song.playing && effects, Modifier.width(18.dp).height(height / 2), bars = 4)
+            }
+        }
     }
 }
 

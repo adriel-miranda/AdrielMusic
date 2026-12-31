@@ -14,6 +14,7 @@ import com.adrielmusic.app.data.typedGenre
 import com.adrielmusic.app.data.Song
 import com.adrielmusic.app.data.Lyrics
 import com.adrielmusic.app.online.LyricsTranslation
+import com.adrielmusic.app.online.isOldTranslation
 import com.adrielmusic.app.online.unpackVerses
 import com.adrielmusic.app.playback.Loudness
 import com.adrielmusic.app.playback.VoiceMode
@@ -178,7 +179,7 @@ class ComputerApi(private val app: AdrielMusicApp, private val onUse: () -> Unit
         val lyrics = app.lyrics.of(song).getOrElse { return error(503, "internet") } ?: return json(JSONObject().put("found", false))
         return json(
             JSONObject().put("found", true).put("text", lyrics.text).put("synced", lyrics.synced.orEmpty().takeIf { it != Lyrics.NOT_HEARD }.orEmpty()).put("offset", lyrics.offsetMs)
-                .put("translation", lyrics.translation?.let { JSONObject(unpackVerses(it)) } ?: JSONObject.NULL),
+                .put("translation", lyrics.translation?.takeIf { !isOldTranslation(it) }?.let { JSONObject(unpackVerses(it)) } ?: JSONObject.NULL),
         )
     }
 

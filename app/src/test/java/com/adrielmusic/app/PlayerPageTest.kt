@@ -10,6 +10,7 @@ import com.adrielmusic.app.playback.PlayerState
 import com.adrielmusic.app.playback.PlayerConnection
 import com.adrielmusic.app.online.LyricsTranslation
 import com.adrielmusic.app.data.Lyrics
+import android.graphics.Rect
 import android.app.Application
 import android.app.Service
 import android.content.Intent
@@ -43,6 +44,7 @@ import com.adrielmusic.app.floating.FloatingCapsule
 import com.adrielmusic.app.floating.FloatingCard
 import com.adrielmusic.app.floating.FloatingPlayer
 import com.adrielmusic.app.floating.FloatingSong
+import com.adrielmusic.app.floating.capsuleSpot
 import com.adrielmusic.app.online.ArtistInfo
 import com.adrielmusic.app.ui.ArtistPage
 import com.adrielmusic.app.ui.Library
@@ -54,6 +56,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -175,9 +178,24 @@ class PlayerPageTest {
 
     @Test fun `capsula abre com um toque`() {
         var opened = false
-        rule.setContent { FloatingCapsule(FloatingSong("Farol", "Lia", null, true), false, { opened = true }, {}) }
+        rule.setContent { FloatingCapsule(FloatingSong("Farol", "Lia", null, true), capsuleSpot(80, 2f, null), false, { opened = true }, {}) }
         rule.onNodeWithContentDescription("Tocando Farol. Toque para abrir os controles").performClick()
         assertEquals(true, opened)
+    }
+
+    @Test fun `capsula cabe na barra de status, em volta da camera`() {
+        // Barra de 40 dp, sem recorte: inteira dentro da barra e só a faixa de toque passa dela.
+        val plain = capsuleSpot(80, 2f, null)
+        assertEquals(0, plain.top)
+        assertTrue(plain.center - plain.height / 2 >= 0 && plain.center + plain.height / 2 <= 80 && plain.reach > 0)
+        // Câmera no meio: sobra lugar para a capa e as barrinhas dos dois lados.
+        val hole = capsuleSpot(110, 2.75f, Rect(500, 20, 580, 100))
+        assertEquals(60, hole.center)
+        assertTrue(hole.width - 80 >= 2 * 26 * 2.75f)
+        // Barra baixa ainda serve; recorte largo ou sem barra, fica logo abaixo.
+        assertEquals(0, capsuleSpot(72, 3f, null).top)
+        assertEquals(96, capsuleSpot(96, 3f, Rect(240, 0, 840, 90)).top)
+        assertEquals(0, capsuleSpot(0, 3f, null).reach)
     }
 
     class Host : Service() { override fun onBind(intent: Intent?) = null }
@@ -218,8 +236,10 @@ class PlayerPageTest {
         fun width() = (windows.views.last().layoutParams as WindowManager.LayoutParams).width
         window.resize(700)
         assertEquals(700, width())
+        assertEquals("o cartão fica abaixo da barra", window.spot.bar, (windows.views.last().layoutParams as WindowManager.LayoutParams).y)
         window.resize(WindowManager.LayoutParams.WRAP_CONTENT)
         assertEquals(WindowManager.LayoutParams.WRAP_CONTENT, width())
+        assertEquals("a cápsula volta para o alto", window.spot.top, (windows.views.last().layoutParams as WindowManager.LayoutParams).y)
         player.items = 0
         player.changed()
         assertEquals("fila vazia", 0, shown())
