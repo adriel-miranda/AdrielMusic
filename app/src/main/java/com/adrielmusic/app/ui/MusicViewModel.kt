@@ -153,10 +153,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     /** Separa as músicas pelo idioma em que são cantadas. */
     private fun findLanguages() {
         app.languages.watch(app.scope)
-        viewModelScope.launch { settings.map { it.findLanguages }.distinctUntilChanged().drop(1).collect { if (it) app.languages.run() } }
+        viewModelScope.launch { settings.map { it.findLanguages to it.hearLanguages }.distinctUntilChanged().drop(1).collect { (find, hear) -> if (find || hear) app.languages.run() } }
         viewModelScope.launch {
-            app.languages.results.collect { (found, unknown) ->
-                say((if (found == 0) "" else "Idioma definido em ${songCount(found)}. ") + if (unknown == 0) "" else "${songCount(unknown)} sem idioma, porque a letra não foi achada: escolha em Biblioteca, Idiomas.")
+            app.languages.results.collect { (found, unknown, heard) ->
+                say(
+                    (if (found == 0) "" else "Idioma definido em ${songCount(found)}. ") + (if (heard == 0) "" else "A IA reconheceu o idioma de ${songCount(heard)}. ") +
+                        if (unknown == 0) "" else if (found > 0 && heard == 0 && settings.value.hearLanguages) "A IA vai ouvir ${songCount(unknown)} sem letra." else "${songCount(unknown)} sem idioma: escolha em Biblioteca, Idiomas.",
+                )
             }
         }
     }
@@ -355,7 +358,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** Quantas destas músicas ainda esperam a letra vir da internet. */
-    fun waitingLanguage(songs: List<Song>) = if (settings.value.findLanguages) songs.count { it.languageState == LanguageState.NEW } else 0
+    fun waitingLanguage(songs: List<Song>) = settings.value.let { on ->
+        songs.count { it.languageState == LanguageState.NEW && on.findLanguages || it.languageState == LanguageState.UNKNOWN && on.hearLanguages }
+    }
 
     fun setLanguage(songs: List<Song>, tag: String) {
         viewModelScope.launch {

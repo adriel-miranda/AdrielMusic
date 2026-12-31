@@ -18,54 +18,13 @@ internal class VoiceEars(
     mask: (FloatBuffer, FloatArray) -> Unit,
 ) {
     val frames = ArrayList<FloatArray>()
-    private val separator = VoiceSeparator(mask)
-    private var rate = 0
-    private lateinit var toLeft: Resampler
-    private lateinit var toRight: Resampler
-    private val lefts = Samples()
-    private val rights = Samples()
-    /** A música original, em um canal, esperando o instrumental correspondente. */
-    private val music = Samples()
-    private val toSpeech = Resampler(VoiceSeparator.SAMPLE_RATE, RATE, ::speech)
+    private val voice = VoiceOnly(mask, ::speech)
 
-    fun add(rate: Int, left: Float, right: Float) {
-        if (this.rate == 0) {
-            this.rate = rate
-            toLeft = Resampler(rate, VoiceSeparator.SAMPLE_RATE, lefts::add)
-            toRight = Resampler(rate, VoiceSeparator.SAMPLE_RATE, rights::add)
-        }
-        toLeft.add(left)
-        toRight.add(right)
-        separate()
-    }
+    fun add(rate: Int, left: Float, right: Float) = voice.add(rate, left, right)
 
     fun finish() {
-        if (rate == 0) return
-        toLeft.finish()
-        toRight.finish()
-        separate()
-        separator.finish()
-        takeVoice()
-        toSpeech.finish()
+        if (!voice.finish()) return
         if (!kaldi) repeat(WINDOW / 2) { speech(0f) }
-    }
-
-    private fun separate() {
-        for (i in 0 until min(lefts.size, rights.size)) {
-            music.add((lefts.data[i] + rights.data[i]) / 2)
-            separator.add(lefts.data[i], rights.data[i])
-        }
-        // Os dois lados recebem sempre a mesma quantidade.
-        lefts.size = 0
-        rights.size = 0
-        if (separator.ready > 0) takeVoice()
-    }
-
-    private fun takeVoice() {
-        val count = min(separator.ready / 2, music.size)
-        for (i in 0 until count) toSpeech.add(music.data[i] - (separator.output[2 * i] + separator.output[2 * i + 1]) / 2)
-        music.drop(count)
-        separator.ready = 0
     }
 
     // ---- Descrição da voz ----
@@ -112,18 +71,8 @@ internal class VoiceEars(
         ln(floor(sum))
     }
 
-    private class Samples {
-        var data = FloatArray(1 shl 12)
-        var size = 0
-        fun add(x: Float) {
-            if (size == data.size) data = data.copyOf(size * 2)
-            data[size++] = x
-        }
-        fun drop(count: Int) { data.copyInto(data, 0, count, size); size -= count }
-    }
-
     companion object {
-        const val RATE = 16_000
+        const val RATE = VoiceOnly.RATE
         const val MELS = 80
         private const val WINDOW = 512
         private const val HOP = 160

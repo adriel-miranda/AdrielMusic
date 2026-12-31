@@ -48,6 +48,21 @@ val ROCK_STYLES = listOf(
 val RAP_STYLES = listOf(ANIME_RAP)
 private val rockFamily = (ROCK_STYLES + listOf("Rock", "Metal", "Punk")).toHashSet()
 
+/** O estilo mais amplo em que o gênero cabe, dos que têm um som próprio no equalizador; nulo para os outros. */
+internal enum class SoundFamily { ROCK, POP, ELECTRONIC, ACOUSTIC }
+
+internal fun soundFamily(genre: String, title: String = ""): SoundFamily? {
+    // Uma versão acústica soa como tal, seja qual for o gênero.
+    if ("acoustic" in TitleKey(title).version) return SoundFamily.ACOUSTIC
+    return when (knownGenre(genre)) {
+        in rockFamily -> SoundFamily.ROCK
+        "Pop", "K-pop" -> SoundFamily.POP
+        "Eletrônica", "Phonk", "Lo-fi" -> SoundFamily.ELECTRONIC
+        "Folk", "Bossa nova" -> SoundFamily.ACOUSTIC
+        else -> null
+    }
+}
+
 /** Diz pouco: vale procurar a variação. */
 internal fun isBroad(genre: String) = genre == "Rock" || genre == "Metal"
 

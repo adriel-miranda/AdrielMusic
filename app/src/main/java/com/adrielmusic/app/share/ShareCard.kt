@@ -17,7 +17,9 @@ import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.TextUtils
 import androidx.core.content.res.ResourcesCompat
+import androidx.core.graphics.ColorUtils
 import com.adrielmusic.app.R
+import com.adrielmusic.app.ui.mainColors
 import kotlin.math.max
 
 data class CardRow(val title: String, val detail: String, val artworkPath: String?)
@@ -41,7 +43,18 @@ data class LyricsShare(val title: String, val artist: String, val artworkPath: S
     val hasTranslation get() = translations.any { it.isNotBlank() }
 }
 
-enum class CardStyle(val label: String) { PURPLE("Roxo"), COVER("Cores da capa"), DARK("Escuro") }
+enum class CardStyle(val label: String) {
+    PHOTO("Foto do artista em movimento"), MOVING("Capa em movimento"), SOLID("Cor lisa"), GRADIENT("Degradê"), PAPER("Cartão de papel"), OWN("Sua foto ou vídeo"),
+    COVER("Cores da capa"), PURPLE("Roxo"), DARK("Escuro");
+
+    val moves get() = this == PHOTO || this == MOVING
+}
+
+/** As partes do cartão: em um vídeo, o que fica na frente é desenhado sobre o fundo que se mexe. */
+enum class CardPart { ALL, BACK, FRONT }
+
+/** A imagem atrás do cartão e, quando a licença pede, o autor dela. */
+class Backdrop(val picture: Bitmap, val credit: String = "")
 
 const val CARD_WIDTH = 1080
 const val CARD_HEIGHT = 1920
@@ -52,10 +65,29 @@ private const val LYRICS_HEIGHT = 980.0
  * Instagram e dentro do recorte do feed.
  */
 /** [alternate]: artistas em vez de músicas, ou a letra com a tradução. */
-fun drawCard(context: Context, content: ShareContent, style: CardStyle, alternate: Boolean): Bitmap {
+fun drawCard(context: Context, content: ShareContent, style: CardStyle, alternate: Boolean, backdrop: Backdrop? = null, part: CardPart = CardPart.ALL): Bitmap {
     val bitmap = Bitmap.createBitmap(CARD_WIDTH, CARD_HEIGHT, Bitmap.Config.ARGB_8888)
-    CardPainter(context, Canvas(bitmap)).draw(content, style, alternate)
+    CardPainter(context, Canvas(bitmap)).draw(content, style, alternate, backdrop, part)
     return bitmap
+}
+
+/** A cor mais presente na capa, escura o bastante para o texto branco. Sem capa, o roxo da marca. */
+fun cardColor(artworkPath: String?): Int {
+    val art = artworkPath?.let { loadArtwork(it, 48) } ?: return 0xFF5A1BC9.toInt()
+    val small = Bitmap.createScaledBitmap(art, 48, 48, true)
+    val main = mainColors(IntArray(48 * 48).also { small.getPixels(it, 0, 48, 0, 0, 48, 48) }).first()
+    val hsl = FloatArray(3)
+    ColorUtils.colorToHSL(main, hsl)
+    hsl[2] = hsl[2].coerceIn(0.18f, 0.36f)
+    while (ColorUtils.calculateContrast(Color.WHITE, ColorUtils.HSLToColor(hsl)) < 4.5 && hsl[2] > 0.1f) hsl[2] -= 0.02f
+    return ColorUtils.HSLToColor(hsl)
+}
+
+/** A capa usada no fundo e nas cores. */
+fun ShareContent.artwork(alternate: Boolean): String? = when (this) {
+    is SongShare -> artworkPath
+    is LyricsShare -> artworkPath
+    is TopShare -> (if (alternate) artists else songs).firstOrNull()?.artworkPath
 }
 
 private class CardPainter(context: Context, private val canvas: Canvas) {
@@ -65,11 +97,18 @@ private class CardPainter(context: Context, private val canvas: Canvas) {
     private val smooth = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val soft = Color.argb(215, 255, 255, 255)
 
-    fun draw(content: ShareContent, style: CardStyle, alternate: Boolean) {
+    fun draw(content: ShareContent, style: CardStyle, alternate: Boolean, backdrop: Backdrop?, part: CardPart) {
         val rows = (content as? TopShare)?.let { if (alternate) it.artists else it.songs }.orEmpty().take(5)
-        background(style, (content as? SongShare)?.artworkPath ?: (content as? LyricsShare)?.artworkPath ?: rows.firstOrNull()?.artworkPath)
+        val overPicture = style.moves || style == CardStyle.OWN
+        if (part != CardPart.FRONT) {
+            if (overPicture && backdrop != null) fill(backdrop.picture) else background(style, content.artwork(alternate))
+        }
+        if (part == CardPart.BACK) return
+        // Sobre uma foto, as letras precisam de um fundo mais escuro. A música tem o próprio quadro.
+        if (overPicture) canvas.drawColor(if (content is SongShare) Color.argb(50, 0, 0, 0) else Color.argb(150, 7, 3, 15))
+        if (style == CardStyle.PHOTO && !backdrop?.credit.isNullOrEmpty()) text("Foto: ${backdrop!!.credit}", 1690f, 22f, semiBold, Color.argb(190, 255, 255, 255), 2)
         when (content) {
-            is SongShare -> song(content)
+            is SongShare -> if (style < CardStyle.COVER) return framed(content, style) else song(content)
             is TopShare -> top(content, rows, alternate)
             is LyricsShare -> lyrics(content, alternate)
         }
@@ -90,9 +129,56 @@ private class CardPainter(context: Context, private val canvas: Canvas) {
                 canvas.drawBitmap(Bitmap.createScaledBitmap(colors, 135, 240, true), null, Rect(0, 0, CARD_WIDTH, CARD_HEIGHT), smooth)
                 canvas.drawColor(Color.argb(120, 7, 3, 15))
             }
+            style == CardStyle.SOLID -> canvas.drawColor(cardColor(artwork))
+            style == CardStyle.GRADIENT || style == CardStyle.PAPER -> {
+                smooth.shader = LinearGradient(0f, 0f, 0f, CARD_HEIGHT.toFloat(), cardColor(artwork), 0xFF0A070C.toInt(), Shader.TileMode.CLAMP)
+                canvas.drawPaint(smooth)
+                smooth.shader = null
+            }
             style == CardStyle.DARK -> gradient(0xFF1B0A38.toInt(), 0xFF07030F.toInt(), 0xFF07030F.toInt())
             else -> gradient(0xFF4B1BFF.toInt(), 0xFF7A1CFF.toInt(), 0xFF2A0A5E.toInt())
         }
+    }
+
+    /** Cobre a tela inteira, sem deformar. */
+    private fun fill(picture: Bitmap) {
+        val scale = max(CARD_WIDTH / picture.width.toFloat(), CARD_HEIGHT / picture.height.toFloat())
+        val w = picture.width * scale
+        val h = picture.height * scale
+        val area = RectF((CARD_WIDTH - w) / 2, (CARD_HEIGHT - h) / 2, (CARD_WIDTH + w) / 2, (CARD_HEIGHT + h) / 2)
+        canvas.drawBitmap(picture, null, area, smooth)
+    }
+
+    /** A música em um quadro escuro sobre o fundo ou em um cartão de papel inclinado. */
+    private fun framed(s: SongShare, style: CardStyle) {
+        val paper = style == CardStyle.PAPER
+        val ink = if (paper) 0xFF17131A.toInt() else Color.WHITE
+        val inkSoft = if (paper) 0xFF5F5863.toInt() else soft
+        val title = layout(s.title, 54f, bold, ink, 2, 780)
+        val name = layout(s.artist, 40f, semiBold, inkSoft, 1, 780)
+        val height = 60f + 780f + 40f + title.height + 10f + name.height + 40f + 60f + 50f
+        val area = RectF(90f, (CARD_HEIGHT - height) / 2 - 40f, 990f, (CARD_HEIGHT + height) / 2 - 40f)
+        canvas.save()
+        if (paper) canvas.rotate(-5f, area.centerX(), area.centerY())
+        val back = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = if (paper) 0xFFF7F3E9.toInt() else Color.argb(150, 12, 8, 14) }
+        if (paper) {
+            back.color = Color.argb(70, 0, 0, 0)
+            canvas.drawRoundRect(RectF(area).apply { offset(10f, 18f) }, 36f, 36f, back)
+            back.color = 0xFFF7F3E9.toInt()
+        }
+        canvas.drawRoundRect(area, 36f, 36f, back)
+        cover(s.artworkPath, RectF(150f, area.top + 60f, 930f, area.top + 840f), 16f)
+        var y = area.top + 880f
+        for (line in listOf(title, name)) {
+            canvas.save()
+            canvas.translate(150f, y)
+            line.draw(canvas)
+            canvas.restore()
+            y += line.height + 10f
+        }
+        val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = logo; textSize = 44f; color = ink }
+        canvas.drawText("AdrielMusic", 150f, y + 74f, paint)
+        canvas.restore()
     }
 
     private fun song(s: SongShare) {

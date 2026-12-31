@@ -446,9 +446,11 @@ fun AppRoot(
             { if (it.id in missingIds) unavailable = it else { setShowPlayer(false); nav.navigate("trim/${it.id}") } }, { showTv = true },
         )
     }
-    sharing?.let { ShareSheet(it, vm::say) { sharing = null } }
+    sharing?.let {
+        ShareSheet(it, vm::say, { name -> (vm.artistPhoto(mainArtist(name) { known -> library.artists.any { a -> a.name.equals(known, ignoreCase = true) } }) as? PhotoState.Found)?.photo }) { sharing = null }
+    }
     if (showSleep) SleepSheet(vm.sleepTimer, vm::say) { showSleep = false }
-    if (showEqualizer) EqualizerSheet(settings, vm::updateSettings) { showEqualizer = false }
+    if (showEqualizer) EqualizerSheet(settings, current, vm::updateSettings) { showEqualizer = false }
     choosePlaylistFor?.let { songs ->
         val inside by remember(songs) { vm.playlistsWith(songs) }.collectAsStateWithLifecycle(null)
         AddToPlaylistSheet(

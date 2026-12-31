@@ -32,6 +32,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.adrielmusic.app.data.Settings
+import com.adrielmusic.app.data.Song
 import com.adrielmusic.app.playback.EQ_BANDS
 import com.adrielmusic.app.playback.EQ_MAX_DB
 import com.adrielmusic.app.playback.EqPreset
@@ -72,7 +73,7 @@ fun SleepSheet(timer: SleepTimer, say: (String) -> Unit, onDismiss: () -> Unit) 
 }
 
 @Composable
-fun EqualizerSheet(settings: Settings, update: ((Settings) -> Settings) -> Unit, onDismiss: () -> Unit) = Sheet(onDismiss) {
+fun EqualizerSheet(settings: Settings, song: Song?, update: ((Settings) -> Settings) -> Unit, onDismiss: () -> Unit) = Sheet(onDismiss) {
     Row(
         Modifier.fillMaxWidth().toggleable(settings.equalizer, role = Role.Switch) { on -> update { it.copy(equalizer = on) } }.padding(horizontal = 24.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -81,13 +82,26 @@ fun EqualizerSheet(settings: Settings, update: ((Settings) -> Settings) -> Unit,
         Switch(settings.equalizer, null)
     }
     // Mexer em qualquer ajuste já liga o equalizador.
-    fun choose(gains: List<Int>) = update { it.copy(equalizer = true, eqGains = gains) }
+    fun choose(gains: List<Int>) = update { it.copy(equalizer = true, eqAuto = false, eqGains = gains) }
+    val auto = settings.eqAuto
+    val preset = EqPreset.of(song)
+    val gains = if (auto) preset.gains else settings.eqGains
     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        EqPreset.entries.forEach { FilterChip(it.gains == settings.eqGains, { choose(it.gains) }, { Text(it.label) }) }
+        FilterChip(auto, { update { it.copy(equalizer = true, eqAuto = true) } }, { Text("Automático") })
+        EqPreset.entries.forEach { FilterChip(!auto && it.gains == settings.eqGains, { choose(it.gains) }, { Text(it.label) }) }
     }
+    if (auto) Text(
+        when {
+            song == null -> "Muda sozinho com o gênero de cada música."
+            song.genre.isBlank() -> "“${song.title}” está sem gênero, então o som fica normal."
+            preset == EqPreset.FLAT -> "${song.genre} não tem um estilo próprio aqui, então o som fica normal."
+            else -> "${song.genre}: usando o estilo ${preset.label}."
+        },
+        Modifier.padding(horizontal = 24.dp, vertical = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
     Column(Modifier.padding(horizontal = 24.dp)) {
         EQ_BANDS.forEachIndexed { i, (_, name) ->
-            val saved = settings.eqGains[i]
+            val saved = gains[i]
             var value by remember(saved) { mutableFloatStateOf(saved.toFloat()) }
             val shown = value.roundToInt().let { if (it > 0) "+$it dB" else "$it dB" }
             Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
@@ -96,7 +110,7 @@ fun EqualizerSheet(settings: Settings, update: ((Settings) -> Settings) -> Unit,
             }
             Slider(
                 value, { value = it }, Modifier.semantics { contentDescription = name; stateDescription = shown },
-                onValueChangeFinished = { choose(settings.eqGains.toMutableList().also { it[i] = value.roundToInt() }) },
+                onValueChangeFinished = { choose(gains.toMutableList().also { it[i] = value.roundToInt() }) },
                 valueRange = -EQ_MAX_DB.toFloat()..EQ_MAX_DB.toFloat(),
             )
         }

@@ -34,8 +34,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.guava.future
 import kotlinx.coroutines.launch
@@ -46,6 +49,7 @@ import java.io.File
  * são criados pelo Media3 a partir da [MediaSession].
  */
 @OptIn(UnstableApi::class)
+@kotlin.OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class PlaybackService : MediaSessionService() {
     private val app get() = application as AdrielMusicApp
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -98,9 +102,13 @@ class PlaybackService : MediaSessionService() {
                 player.setPlaybackSpeed(it.speed)
                 player.skipSilenceEnabled = it.skipSilence
                 player.setHandleAudioBecomingNoisy(it.pauseOnDisconnect)
-                eq.gains = it.eqGains.takeIf { gains -> settingsOn(it.equalizer, gains) }
                 mixer.crossfadeMs = it.crossfade * 1000L
             }
+        }
+        // Acompanha a música e também o gênero dela, que pode ser descoberto ou corrigido enquanto toca.
+        scope.launch {
+            combine(app.settings.settings, playing.flatMapLatest { id -> id?.let(app.repository.dao::watchSong) ?: flowOf(null) }) { settings, song -> settings.gainsFor(song) }
+                .distinctUntilChanged().collect { eq.gains = it }
         }
         scope.launch {
             restoreQueue()
@@ -169,7 +177,8 @@ class PlaybackService : MediaSessionService() {
         )
     }
 
-    private fun settingsOn(on: Boolean, gains: List<Int>) = on && gains.any { it != 0 }
+    /** A música atual, para o equalizador automático. */
+    private val playing = MutableStateFlow<Long?>(null)
 
     /** Volume da música atual e, já adiantada, a medição da próxima. */
     private fun updateLevel() {
@@ -243,6 +252,7 @@ class PlaybackService : MediaSessionService() {
             // Trocar a versão da mesma música não é começar outra audição.
             if (changingVoice) return
             listens.onSongChanged(mediaItem?.mediaId?.toLongOrNull())
+            playing.value = mediaItem?.mediaId?.toLongOrNull()
             updateLevel()
             app.karaoke.voice.songChanged()
             reduceVoice()

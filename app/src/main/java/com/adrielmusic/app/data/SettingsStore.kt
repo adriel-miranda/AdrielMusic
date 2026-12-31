@@ -34,11 +34,15 @@ data class Settings(
     val hearGenres: Boolean = true,
     /** Procura a letra de cada música para saber em que idioma ela é cantada. */
     val findLanguages: Boolean = true,
+    /** A IA ouve as que ficaram sem idioma. */
+    val hearLanguages: Boolean = true,
     val translateLyrics: Boolean = false,
     /** Transição entre músicas, em segundos; 0 desliga. */
     val crossfade: Int = 0,
     val evenVolume: Boolean = false,
-    val equalizer: Boolean = false,
+    val equalizer: Boolean = true,
+    /** O equalizador segue o gênero de cada música. */
+    val eqAuto: Boolean = true,
     val eqGains: List<Int> = List(5) { 0 },
     /** Minutos por mês; 0 = sem meta. */
     val monthGoal: Int = 0,
@@ -82,10 +86,12 @@ class SettingsStore(context: Context) {
             putBoolean("findGenres", s.findGenres)
             putBoolean("hearGenres", s.hearGenres)
             putBoolean("findLanguages", s.findLanguages)
+            putBoolean("hearLanguages", s.hearLanguages)
             putBoolean("translateLyrics", s.translateLyrics)
             putInt("crossfade", s.crossfade)
             putBoolean("evenVolume", s.evenVolume)
             putBoolean("equalizer", s.equalizer)
+            putBoolean("eqAuto", s.eqAuto)
             putString("eqGains", s.eqGains.joinToString(","))
             putInt("monthGoal", s.monthGoal)
             putLong("lastBackupAt", s.lastBackupAt)
@@ -112,12 +118,17 @@ class SettingsStore(context: Context) {
                     is String -> putString(key, saved.optString(key, current))
                 }
             }
+            // Uma cópia antiga não conhece o automático: vale a mesma regra de quem atualiza o app.
+            if (saved.has("equalizer") && !saved.has("eqAuto")) remove("eqAuto")
         }
         _settings.value = load()
     }
 
     private fun load(): Settings {
         val d = Settings()
+        // Antes do automático, o equalizador vinha desligado. Quem já tinha um ajuste próprio fica com ele.
+        val ownSound = prefs.getBoolean("equalizer", false) && prefs.getString("eqGains", null).orEmpty().split(",").any { (it.toIntOrNull() ?: 0) != 0 }
+        val knowsAuto = prefs.contains("eqAuto")
         return Settings(
             theme = enumOr("theme", d.theme),
             accent = enumOr("accent", d.accent),
@@ -132,10 +143,12 @@ class SettingsStore(context: Context) {
             findGenres = prefs.getBoolean("findGenres", d.findGenres),
             hearGenres = prefs.getBoolean("hearGenres", d.hearGenres),
             findLanguages = prefs.getBoolean("findLanguages", d.findLanguages),
+            hearLanguages = prefs.getBoolean("hearLanguages", d.hearLanguages),
             translateLyrics = prefs.getBoolean("translateLyrics", d.translateLyrics),
             crossfade = prefs.getInt("crossfade", d.crossfade).coerceIn(0, 12),
             evenVolume = prefs.getBoolean("evenVolume", d.evenVolume),
-            equalizer = prefs.getBoolean("equalizer", d.equalizer),
+            equalizer = if (knowsAuto) prefs.getBoolean("equalizer", d.equalizer) else true,
+            eqAuto = if (knowsAuto) prefs.getBoolean("eqAuto", d.eqAuto) else !ownSound,
             eqGains = prefs.getString("eqGains", null)?.split(",")?.mapNotNull { it.toIntOrNull() }?.takeIf { it.size == d.eqGains.size } ?: d.eqGains,
             monthGoal = prefs.getInt("monthGoal", d.monthGoal).coerceIn(0, 44_640),
             lastBackupAt = prefs.getLong("lastBackupAt", 0),

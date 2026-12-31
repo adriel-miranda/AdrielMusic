@@ -141,7 +141,7 @@ Em 16 trechos do conjunto MUSDB18, a sobra de voz caiu 14 dB (mediana) no modo n
 
 ### Som
 
-- **Equalizador**: cinco faixas e oito estilos prontos, aplicados no próprio app (`playback/Equalizer.kt`).
+- **Equalizador**: cinco faixas e oito estilos prontos, aplicados no próprio app (`playback/Equalizer.kt`). No **Automático**, que já vem ligado e pode ser desligado em **Configurações > Equalizador conforme a música**, ele segue o gênero de cada música: rock, metal e variações usam **Rock**; pop e K-pop, **Pop**; eletrônica, phonk e lo-fi, **Eletrônica**; folk, bossa nova e versões acústicas, **Acústico**. Os outros gêneros e as músicas sem gênero ficam com o som normal. Quem já tinha um ajuste próprio continua com ele.
 - **Transição suave**: um segundo tocador assume o final da música enquanto a próxima começa (`playback/Mixer.kt`). Fica desligada ao repetir uma só música.
 - **Volume equilibrado**: mede cada música uma vez pela norma ITU-R BS.1770 e abaixa as mais altas até −16 LUFS (`playback/Loudness.kt`). Nunca aumenta, para não distorcer.
 - **Timer para dormir**: no menu do player, por tempo ou no fim da música.
@@ -152,7 +152,11 @@ O player, a letra e a fila usam até três cores principais da capa (`ui/CoverCo
 
 ### Compartilhar
 
-O player, as mais ouvidas do mês e a retrospectiva geram um cartão no formato dos Stories (`share/`). O app entrega a imagem ao Instagram, ao WhatsApp ou a outro app; quem publica é o usuário. O acesso direto aos Stories depende de o Instagram oferecer essa tela.
+O player, as mais ouvidas do mês e a retrospectiva geram um cartão no formato dos Stories (`share/`). O fundo pode ser a foto do artista ou a capa em movimento, uma cor lisa ou um degradê com a cor da capa, um cartão de papel inclinado, uma foto ou um vídeo da própria pessoa, ou os três fundos antigos.
+
+Quando o fundo se mexe, o cartão vira um vídeo MP4 de 8 segundos que recomeça sem emenda, montado no próprio celular com o Media3 Transformer (`ShareVideo.kt`). Um vídeo da galeria entra com até 15 segundos. Os vídeos não têm som: nos Stories, a figurinha de música do Instagram já é licenciada. A foto do artista é a mesma da página dele, com o nome do autor quando a licença pede. O app não usa trechos de vídeos do YouTube, porque eles são protegidos por direitos autorais em qualquer duração.
+
+O app entrega a imagem ou o vídeo ao Instagram, ao WhatsApp ou a outro app; quem publica é o usuário. O acesso direto aos Stories depende de o Instagram oferecer essa tela.
 
 ### Widget e repetidas
 
@@ -198,6 +202,8 @@ O que a pessoa escolhe no menu da música, em **Gênero**, nunca é trocado pelo
 ### Idiomas
 
 **Biblioteca > Idiomas** separa as músicas pela língua em que são cantadas (`data/Languages.kt`, `LanguageFinder.kt`). O app procura a letra de cada música no LRCLIB, com o título e o artista, e o ML Kit reconhece a língua no próprio celular. Sem letra, vale a escrita do título (japonês, coreano, russo…) ou a língua das outras músicas do artista, com o aviso "(deduzido)". O que sobra fica em **Sem idioma** e pode ser escolhido à mão. Desliga em **Configurações > Descobrir o idioma pela letra**.
+
+As que continuam sem idioma são **ouvidas por uma IA dentro do app** (`playback/SongLanguage.kt`), uma por vez, com o app aberto. Ela escuta quatro trechos de 30 segundos, com e sem os instrumentos, e mais quatro se ainda houver dúvida. Usa a parte do [Whisper](https://github.com/openai/whisper) "base" (OpenAI, licença MIT) que reconhece 99 idiomas, enxuta para vir no app: nada é baixado nem enviado. Quando não há certeza, a música continua em **Sem idioma**; quando não há voz, vai para **Instrumental**. Em 103 músicas livres, em 10 idiomas, 72 respostas bateram com o rótulo, 21 ficaram sem resposta e 10 divergiram: nove sem voz, apesar do título, e uma cantada em catalão que estava marcada como instrumental. Pausa na economia de bateria e desliga em **Configurações > Descobrir o idioma ouvindo a música**.
 
 ### Escolha da letra com tempo
 
@@ -302,4 +308,4 @@ Projeto independente, sem vínculo com Spotify, Instagram, Google, LRCLIB, Openv
 
 ## Licença
 
-Código sob a [licença MIT](LICENSE). A fonte Montserrat segue a SIL Open Font License 1.1 (`MONTSERRAT-OFL.txt`). O Google ML Kit segue os termos do Google. O modelo de separação de voz vem do [Spleeter](https://github.com/deezer/spleeter), da Deezer, na conversão para ONNX do projeto [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx). O código do Spleeter usa a licença MIT (`SPLEETER-LICENSE.txt`); a Deezer publica o modelo no mesmo repositório, sem indicar uma licença própria para ele. A licença MIT não cobre `app/src/main/assets/genero.onnx`: a IA de gêneros é a [Discogs-EffNet](https://essentia.upf.edu/models.html), do Music Technology Group (Universitat Pompeu Fabra), sob a CC BY-NC-SA 4.0, que não permite uso em app vendido ou com anúncios. O nome e o logotipo AdrielMusic identificam este app; se publicar uma versão modificada, use outros.
+Código sob a [licença MIT](LICENSE). A fonte Montserrat segue a SIL Open Font License 1.1 (`MONTSERRAT-OFL.txt`). O Google ML Kit segue os termos do Google. O modelo de separação de voz vem do [Spleeter](https://github.com/deezer/spleeter), da Deezer, na conversão para ONNX do projeto [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx). O código do Spleeter usa a licença MIT (`SPLEETER-LICENSE.txt`); a Deezer publica o modelo no mesmo repositório, sem indicar uma licença própria para ele. A licença MIT não cobre `app/src/main/assets/genero.onnx`: a IA de gêneros é a [Discogs-EffNet](https://essentia.upf.edu/models.html), do Music Technology Group (Universitat Pompeu Fabra), sob a CC BY-NC-SA 4.0, que não permite uso em app vendido ou com anúncios. O nome e o logotipo AdrielMusic identificam este app; se publicar uma versão modificada, use outros. O modelo `assets/idioma.onnx` é uma parte do Whisper, Copyright (c) 2022 OpenAI, também sob a licença MIT.

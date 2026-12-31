@@ -4,11 +4,13 @@ import java.util.Locale
 
 /** De onde veio o idioma da música. */
 object LanguageState {
+    /** Procurado e também ouvido pela IA, sem certeza. */
+    const val UNSURE = -1
     /** Ainda não procurado. */
     const val NEW = 0
     /** Procurado, sem resposta: o acervo não tem a letra ou ela é curta demais. */
     const val UNKNOWN = 1
-    /** Deduzido do título ou das outras músicas do artista. */
+    /** Deduzido do título ou das outras músicas do artista, ou reconhecido pela IA que ouve a música. */
     const val GUESS = 2
     /** Reconhecido pela letra. */
     const val AUTO = 3

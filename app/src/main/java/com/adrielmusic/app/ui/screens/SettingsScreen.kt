@@ -81,7 +81,11 @@ fun SettingsScreen(
             Choice("Velocidade", listOf(0.75f, 1f, 1.25f, 1.5f, 2f), settings.speed, { "${it.toString().removeSuffix(".0").replace('.', ',')}x" }) { v ->
                 update { it.copy(speed = v) }
             }
-            Action("Equalizador", if (settings.equalizer) EqPreset.entries.firstOrNull { it.gains == settings.eqGains }?.label ?: "Personalizado" else "Desligado", onEqualizer)
+            Action("Equalizador", if (settings.equalizer && settings.eqAuto) "Automático" else if (settings.equalizer) EqPreset.entries.firstOrNull { it.gains == settings.eqGains }?.label ?: "Personalizado" else "Desligado", onEqualizer)
+            Toggle("Equalizador conforme a música", "Usa o estilo do gênero de cada música, como Rock para nu metal. Sem um estilo que combine, o som fica normal", settings.equalizer && settings.eqAuto) { v ->
+                // Ao desligar, volta o ajuste escolhido pela pessoa, que começa no normal.
+                update { if (v) it.copy(equalizer = true, eqAuto = true) else it.copy(eqAuto = false) }
+            }
             Action("Ouvir no computador", if (computersOn) "Ligado" else "Toque suas músicas no Windows pelo Wi-Fi de casa", onComputer)
             Action("Ver na televisão", "Capa, letra e próximas músicas em tela cheia, com o som na televisão", onTv)
             Choice("Transição suave entre músicas", listOf(0, 2, 4, 6, 8, 12), settings.crossfade, { if (it == 0) "Desligada" else "$it s" }) { v -> update { it.copy(crossfade = v) } }
@@ -97,6 +101,7 @@ fun SettingsScreen(
             Toggle("Descobrir o gênero pela internet", "Quando o arquivo não informa. Só o nome do artista é enviado, ao MusicBrainz", settings.findGenres) { v -> update { it.copy(findGenres = v) } }
             Toggle("Descobrir o gênero ouvindo a música", "Uma IA dentro do app dá um palpite nas que continuam sem gênero. Nada é enviado", settings.hearGenres) { v -> update { it.copy(hearGenres = v) } }
             Toggle("Descobrir o idioma pela letra", "Procura a letra de cada música no LRCLIB, com o título e o artista. A língua é reconhecida no celular", settings.findLanguages) { v -> update { it.copy(findLanguages = v) } }
+            Toggle("Descobrir o idioma ouvindo a música", "Uma IA dentro do app ouve as que ficaram sem letra, com o app aberto. Pausa na economia de bateria. Nada é enviado", settings.hearLanguages) { v -> update { it.copy(hearLanguages = v) } }
             Action("Escolher arquivos", "Adicione uma ou várias músicas", onPickFiles)
             Action("Buscar no celular", "Traz todas as músicas, até as que você tinha removido. Gravações de voz ficam de fora", onScan)
             Action("Músicas repetidas", "Encontra cópias da mesma música para você escolher qual manter", onDuplicates)
@@ -113,7 +118,7 @@ fun SettingsScreen(
                 Wordmark(24.sp)
                 Text("Suas músicas, sempre com você!", Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodyLarge)
                 Text(
-                    "Versão ${BuildConfig.VERSION_NAME}\nSuas músicas e playlists ficam somente neste aparelho e tocam sem internet. A internet é usada para pesquisar e baixar músicas, buscar letras e gêneros e baixar o tradutor. A tradução é feita no aparelho pelo Google ML Kit, que envia ao Google dados técnicos de uso, sem a letra.\nA separação de voz do karaokê é feita no aparelho com o modelo Spleeter, da Deezer. O tempo dos versos é encontrado no aparelho com os modelos FastConformer, da NVIDIA, e SenseVoice, da Alibaba (FunASR), baixados só quando você pede.\nFonte Montserrat, licença SIL OFL 1.1.",
+                    "Versão ${BuildConfig.VERSION_NAME}\nSuas músicas e playlists ficam somente neste aparelho e tocam sem internet. A internet é usada para pesquisar e baixar músicas, buscar letras e gêneros e baixar o tradutor. A tradução é feita no aparelho pelo Google ML Kit, que envia ao Google dados técnicos de uso, sem a letra.\nA separação de voz do karaokê é feita no aparelho com o modelo Spleeter, da Deezer. O tempo dos versos é encontrado no aparelho com os modelos FastConformer, da NVIDIA, e SenseVoice, da Alibaba (FunASR), baixados só quando você pede. O idioma das músicas sem letra é reconhecido no aparelho com o modelo Whisper, da OpenAI.\nFonte Montserrat, licença SIL OFL 1.1.",
                     Modifier.padding(top = 10.dp), style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

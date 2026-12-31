@@ -10,6 +10,10 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import com.adrielmusic.app.data.Settings
+import com.adrielmusic.app.data.Song
+import com.adrielmusic.app.data.SoundFamily
+import com.adrielmusic.app.data.soundFamily
 import java.nio.ByteBuffer
 import kotlin.math.PI
 import kotlin.math.cos
@@ -29,8 +33,22 @@ enum class EqPreset(val label: String, val gains: List<Int>) {
     ROCK("Rock", listOf(5, 2, -2, 3, 5)),
     POP("Pop", listOf(-1, 2, 4, 2, -1)),
     ELECTRONIC("Eletrônica", listOf(6, 3, -1, 2, 5)),
-    ACOUSTIC("Acústico", listOf(3, 1, 1, 3, 3)),
+    ACOUSTIC("Acústico", listOf(3, 1, 1, 3, 3));
+
+    companion object {
+        /** O estilo que combina com o gênero da música; normal quando nenhum combina ou o gênero não é conhecido. */
+        fun of(song: Song?): EqPreset = when (song?.let { soundFamily(it.genre, it.title) }) {
+            SoundFamily.ROCK -> ROCK
+            SoundFamily.POP -> POP
+            SoundFamily.ELECTRONIC -> ELECTRONIC
+            SoundFamily.ACOUSTIC -> ACOUSTIC
+            null -> FLAT
+        }
+    }
 }
+
+/** Os ganhos para esta música: os do gênero dela, no automático, ou os escolhidos pela pessoa. Nulo: som original. */
+fun Settings.gainsFor(song: Song?): List<Int>? = (if (eqAuto) EqPreset.of(song).gains else eqGains).takeIf { gains -> equalizer && gains.any { it != 0 } }
 
 /** Ganhos em uso, compartilhados pelos tocadores. Nulo: som original, sem nenhuma alteração. */
 class EqState {

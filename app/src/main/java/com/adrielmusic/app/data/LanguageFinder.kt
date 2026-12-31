@@ -3,21 +3,30 @@ package com.adrielmusic.app.data
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.io.Closeable
 
-data class LanguageResult(val found: Int, val unknown: Int)
+data class LanguageResult(val found: Int, val unknown: Int, /** As que a IA reconheceu ouvindo. */ val heard: Int = 0)
+
+/** Reconhece o idioma pelo som. */
+interface LanguageListener : Closeable {
+    /** Vazio quando não há certeza. */
+    suspend fun languageOf(song: Song): String
+}
 
 /** As músicas sem letra no acervo seguem as outras do mesmo artista, quando quase todas são do mesmo idioma. */
 suspend fun MusicDao.guessLanguages(): List<Long> {
     val songs = allSongs()
     val artistOf = mainArtists(songs)
     val known = songs.filter { it.languageState >= LanguageState.AUTO && it.language.isNotEmpty() && it.language != INSTRUMENTAL }.groupBy { artistOf(it).lowercase() }
-    return songs.filter { it.languageState == LanguageState.UNKNOWN }.mapNotNull { song ->
+    return songs.filter { it.languageState == LanguageState.UNKNOWN || it.languageState == LanguageState.UNSURE }.mapNotNull { song ->
         val tag = languageByScript(song.title).ifEmpty {
             val others = artistOf(song).lowercase().ifEmpty { null }?.let(known::get).orEmpty()
             val (most, count) = others.groupingBy { it.language }.eachCount().maxByOrNull { it.value } ?: return@mapNotNull null
@@ -35,17 +44,22 @@ suspend fun MusicDao.pickLanguage(ids: List<Long>, tag: String): List<Long> {
 
 /**
  * Descobre em que idioma cada música é cantada, pela letra: a que o app já tem ou a do acervo.
- * O reconhecimento é feito no celular. Sem conexão, as que faltam esperam a próxima vez.
+ * O reconhecimento é feito no celular. Sem conexão, as que faltam esperam a próxima vez. As que ficam sem letra, a IA ouve.
  */
 class LanguageFinder(
     private val dao: MusicDao,
     /** A letra, ou vazio quando o acervo não tem. Falha sem resposta da internet. */
     private val searchLyrics: suspend (Song) -> String, private val identify: suspend (String) -> String?, private val canSearch: () -> Boolean,
+    private val canListen: () -> Boolean = { false }, private val openListener: () -> LanguageListener = { error("Sem IA") },
     private val pause: suspend (Long) -> Unit = { delay(it) },
 ) {
     private val running = Mutex()
     private val _results = MutableSharedFlow<LanguageResult>(extraBufferCapacity = 1)
     val results = _results.asSharedFlow()
+    private val listening = Mutex()
+    private val toHear = Channel<Unit>(Channel.CONFLATED)
+    private val unreadable = HashSet<Long>()
+    private var broken = false
     private var watching = false
     private var found = 0
     private var unknown = 0
@@ -54,6 +68,9 @@ class LanguageFinder(
     fun watch(scope: CoroutineScope) {
         if (watching) return
         watching = true
+        scope.launch { for (go in toHear) listen() }
+        // As que já estavam sem idioma antes desta versão.
+        toHear.trySend(Unit)
         scope.launch { keepClassifying(dao.observeWithoutLanguageCheck(), pause) { run() } }
     }
 
@@ -64,6 +81,41 @@ class LanguageFinder(
             return withContext(Dispatchers.IO) { classify() }
         } finally {
             running.unlock()
+            toHear.trySend(Unit)
+        }
+    }
+
+    /** Ouve as que ficaram sem idioma, uma por vez. */
+    suspend fun listen() = listening.withLock {
+        withContext(Dispatchers.IO) {
+            val songs = dao.allSongs().filter { it.languageState == LanguageState.UNKNOWN && it.id !in unreadable }
+            if (songs.isEmpty() || broken || !canListen()) return@withContext
+            var heard = 0
+            var unsure = 0
+            // Um aparelho em que a rede não abre fica sem os palpites, e o resto do app segue.
+            fun giveUp(e: Throwable) { if (e is LinkageError || e is OutOfMemoryError) broken = true else throw e }
+            try {
+                openListener().use { listener ->
+                    for (song in songs) {
+                        if (broken || !canListen()) break
+                        val tag = try {
+                            listener.languageOf(song)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            // Arquivo ausente ou ilegível: fica para outra vez.
+                            unreadable += song.id
+                            continue
+                        }
+                        dao.foundLanguage(song.id, tag, if (tag.isEmpty()) LanguageState.UNSURE else LanguageState.GUESS)
+                        if (tag.isEmpty()) unsure++ else heard++
+                    }
+                }
+            } catch (e: Error) {
+                giveUp(e)
+            } finally {
+                if (heard + unsure > 0) _results.tryEmit(LanguageResult(0, unsure, heard))
+            }
         }
     }
 

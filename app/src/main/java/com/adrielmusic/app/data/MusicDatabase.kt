@@ -29,6 +29,9 @@ interface MusicDao {
     @Query("SELECT * FROM songs WHERE id IN (:ids)")
     suspend fun songsByIds(ids: List<Long>): List<Song>
 
+    @Query("SELECT * FROM songs WHERE id = :id")
+    fun watchSong(id: Long): Flow<Song?>
+
     @Query("SELECT * FROM songs WHERE fileKey = :key LIMIT 1")
     suspend fun songByFileKey(key: String): Song?
 

@@ -10,6 +10,7 @@ import com.adrielmusic.app.online.ArtistInfoSearch
 import com.adrielmusic.app.ui.aboutWhom
 import com.adrielmusic.app.online.pickArtist
 import com.adrielmusic.app.online.videoAddress
+import com.adrielmusic.app.playback.SongLanguage
 import com.adrielmusic.app.ui.buildLibrary
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -59,7 +60,7 @@ class LanguageTest {
         listOf(song("um", "Lia"), song("dois", "Lia"), song("sem letra", "Lia"), song("one", "Joe"), song("sozinha", "Rui"), song("夜に駆ける", "Rui"), song("sem artista")).forEach { dao.insertSong(it) }
         dao.saveLyrics(Lyrics("um", portuguese))
         val asked = mutableListOf<String>()
-        val finder = LanguageFinder(dao, { asked += it.title; mapOf("dois" to portuguese, "one" to english)[it.title].orEmpty() }, identify, { true }, {})
+        val finder = LanguageFinder(dao, { asked += it.title; mapOf("dois" to portuguese, "one" to english)[it.title].orEmpty() }, identify, { true }, pause = {})
         assertEquals(0, finder.run())
         assertEquals(mapOf("um" to "pt", "dois" to "pt", "sem letra" to "pt", "one" to "en", "sozinha" to "", "夜に駆ける" to "ja", "sem artista" to ""), dao.languages())
         // A que já tinha letra não foi pedida, e nenhuma é pedida duas vezes.
@@ -79,20 +80,72 @@ class LanguageTest {
     @Test fun `sem internet espera, e as novas entram sozinhas`() = withDao { dao ->
         listOf("a", "b", "c", "d", "e", "f").forEach { dao.insertSong(song(it)) }
         var online = false
-        val finder = LanguageFinder(dao, { if (!online) throw IOException() else english }, identify, { true }, {})
+        val finder = LanguageFinder(dao, { if (!online) throw IOException() else english }, identify, { true }, pause = {})
         assertEquals(6, finder.run())
         online = true
         assertEquals(0, finder.run())
         assertEquals(setOf("en"), dao.languages().values.toSet())
         // Desligado nas configurações: nada sai do celular.
         dao.insertSong(song("g"))
-        assertEquals(1, LanguageFinder(dao, { error("pediu") }, identify, { false }, {}).run())
+        assertEquals(1, LanguageFinder(dao, { error("pediu") }, identify, { false }, pause = {}).run())
         val scope = CoroutineScope(Dispatchers.Default)
         LanguageFinder(dao, { english }, identify, { true }) { delay(1) }.watch(scope)
         repeat(30) { dao.insertSong(song("nova$it")); delay(2) }
         withTimeout(10_000) { dao.observeWithoutLanguageCheck().first { it == 0 } }
         scope.cancel()
         assertEquals(setOf("en"), dao.languages().values.toSet())
+    }
+
+    @Test fun `as que ficam sem letra são ouvidas uma vez`() = withDao { dao ->
+        listOf("um", "dois", "ruído", "quebrada", "escolhida", "com letra").forEach { dao.insertSong(song(it)) }
+        val heard = mutableListOf<String>()
+        var closed = 0
+        val listener = object : LanguageListener {
+            override suspend fun languageOf(song: Song): String { heard += song.title; if (song.title == "quebrada") error("arquivo"); return mapOf("um" to "vi", "dois" to "zxx")[song.title].orEmpty() }
+            override fun close() { closed++ }
+        }
+        var on = false
+        val finder = LanguageFinder(dao, { if (it.title == "com letra") english else "" }, identify, { true }, { on }, { listener }, {})
+        finder.run()
+        dao.pickLanguage(dao.allSongs().filter { it.title == "escolhida" }.map { it.id }, "es")
+        // Desligado: ninguém é ouvido.
+        finder.listen(); assertEquals(emptyList<String>(), heard)
+        on = true
+        finder.listen()
+        assertEquals(setOf("um", "dois", "ruído", "quebrada"), heard.toSet())
+        assertEquals(mapOf("um" to "vi", "dois" to "zxx", "ruído" to "", "quebrada" to "", "escolhida" to "es", "com letra" to "en"), dao.languages())
+        assertEquals(1, closed)
+        assertEquals(LanguageState.GUESS, dao.allSongs().first { it.title == "um" }.languageState)
+        // Nenhuma é ouvida de novo, nem volta a ser procurada.
+        finder.run(); finder.listen()
+        assertEquals(4, heard.size)
+    }
+
+    @Test fun `idioma pelo som só com certeza`() {
+        fun notes(vararg shares: Pair<String, Float>) = FloatArray(100) { -9f }.also { n -> shares.forEach { (tag, share) -> n[SongLanguage.LANGUAGES.indexOf(tag).let { if (it < 0) 99 else it }] = kotlin.math.ln(share) } }
+        fun part(voice: FloatArray, presence: Float = 0.5f) = SongLanguage.Excerpt(voice, voice, presence)
+        fun decide(vararg parts: SongLanguage.Excerpt, last: Boolean = true) = SongLanguage.decide(parts.toList(), last)
+        assertEquals(99, SongLanguage.LANGUAGES.distinct().size)
+        assertEquals("vi", decide(part(notes("vi" to 0.8f, "en" to 0.2f)), part(notes("vi" to 0.6f, "th" to 0.4f))))
+        // Um refrão em inglês não muda a música, e trecho sem voz não conta.
+        assertEquals("ko", decide(part(notes("ko" to 0.9f)), part(notes("ko" to 0.9f)), part(notes("en" to 0.9f)), part(notes("km" to 0.9f), 0.02f)))
+        assertEquals("", decide(part(notes("es" to 0.4f, "pt" to 0.4f, "it" to 0.2f))))
+        assertEquals("", decide(part(notes("km" to 0.95f, "en" to 0.05f))))
+        val silent = part(notes("en" to 0.05f, "ninguém" to 0.95f), 0.01f)
+        assertEquals("zxx", decide(silent, silent))
+        assertEquals("", decide(silent, silent, last = false))
+        assertEquals("", decide(part(notes("en" to 0.9f, "ninguém" to 0.1f), 0.01f)))
+        // Menos da metade só basta no fim, e bem à frente dos outros.
+        val leading = part(notes("pl" to 0.42f, "en" to 0.1f, "de" to 0.1f, "ru" to 0.1f, "cs" to 0.1f, "sk" to 0.1f, "fi" to 0.08f))
+        assertEquals(listOf("pl", ""), listOf(decide(leading), decide(leading, last = false)))
+        assertEquals("fil", decide(part(notes("tl" to 0.9f))))
+    }
+
+    @Test fun `som descrito como o Whisper aprendeu`() {
+        // Valores calculados à parte, em Python, para o mesmo som.
+        val sound = FloatArray(480_000) { i -> if (i < 160_000) (0.5 * kotlin.math.sin(2 * Math.PI * 440 * i / 16_000) + 0.1 * kotlin.math.sin(2 * Math.PI * 3_000 * i / 16_000)).toFloat() else 0f }
+        val mel = SongLanguage.whisperMel(sound)
+        GOLDEN.forEach { (m, t, value) -> assertEquals("$m $t", value.toFloat(), mel[m.toInt() * 3000 + t.toInt()], 0.002f) }
     }
 
     @Test fun `clipe no YouTube`() {
@@ -182,5 +235,9 @@ class LanguageTest {
         // Guardada: da segunda vez, funciona sem internet.
         assertEquals(info, search.of("LIA")); assertEquals(2, asked)
         assertTrue(runCatching { ArtistInfoSearch(dir, { null }) { throw IOException() }.of("Outra") }.exceptionOrNull() is IOException)
+    }
+
+    private companion object {
+        val GOLDEN = listOf(Triple(0, 0, 0.9887), Triple(10, 5, 1.3487), Triple(11, 500, 1.4382), Triple(12, 500, 1.2935), Triple(13, 700, -0.5618), Triple(40, 500, -0.5618), Triple(55, 500, 0.9410), Triple(56, 500, -0.5618), Triple(57, 500, -0.5618), Triple(79, 500, -0.5618), Triple(12, 999, 1.2956), Triple(56, 1001, -0.0170), Triple(20, 2000, -0.5618))
     }
 }

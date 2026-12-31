@@ -2,6 +2,8 @@ package com.adrielmusic.app
 
 import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
+import com.adrielmusic.app.data.ROCK_STYLES
+import com.adrielmusic.app.data.Settings
 import com.adrielmusic.app.data.Song
 import com.adrielmusic.app.data.findDuplicates
 import com.adrielmusic.app.online.packed
@@ -12,6 +14,7 @@ import com.adrielmusic.app.playback.EqualizerProcessor
 import com.adrielmusic.app.playback.Loudness
 import com.adrielmusic.app.playback.LoudnessMeter
 import com.adrielmusic.app.playback.SleepTimer
+import com.adrielmusic.app.playback.gainsFor
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -97,5 +100,27 @@ class SoundTest {
     @Test fun `traducao guardada volta igual`() {
         val verses = mapOf("Hello = \"you\"" to "Olá, você", "Bye" to "Tchau")
         assertEquals(verses, unpackVerses(verses.packed()))
+    }
+
+    private fun song(genre: String, title: String = "Farol") = Song(id = 1, uri = "", fileKey = "1", title = title, artist = "Lia", album = "", durationMs = 1, genre = genre)
+
+    @Test fun `equalizador segue o genero e fica normal nos que nao tem estilo`() {
+        fun style(genre: String) = EqPreset.of(song(genre))
+        for (rock in listOf("Rock", "Nu metal", "Metal", "Punk", "Grunge", "Rock nacional", "Hard Rock")) assertEquals(rock, EqPreset.ROCK, style(rock))
+        for (pop in listOf("Pop", "K-pop")) assertEquals(pop, EqPreset.POP, style(pop))
+        for (electronic in listOf("Eletrônica", "Phonk", "Techno")) assertEquals(electronic, EqPreset.ELECTRONIC, style(electronic))
+        // Todos os subgêneros que o app conhece, e os que só aparecem escritos nos arquivos.
+        for (rock in ROCK_STYLES + listOf("Kawaii metal", "Punk rock", "Stoner metal", "Math rock", "Djent", "Emocore")) assertEquals(rock, EqPreset.ROCK, style(rock))
+        for (pop in listOf("Synthpop", "J-pop", "Dance pop", "Indie pop", "Electropop")) assertEquals(pop, EqPreset.POP, style(pop))
+        for (electronic in listOf("Deep house", "Trance", "Dubstep", "Drum and bass", "EDM", "Synthwave", "Lo-fi")) assertEquals(electronic, EqPreset.ELECTRONIC, style(electronic))
+        for (acoustic in listOf("Bossa nova", "Indie folk")) assertEquals(acoustic, EqPreset.ACOUSTIC, style(acoustic))
+        assertEquals(EqPreset.ACOUSTIC, style("Folk"))
+        assertEquals(EqPreset.ACOUSTIC, EqPreset.of(song("Rock", "Farol (Acústico)")))
+        for (other in listOf("", "Rap", "Rap de anime", "Sertanejo", "Clássica", "Gênero inventado")) assertEquals(other, EqPreset.FLAT, style(other))
+        assertEquals(EqPreset.FLAT, EqPreset.of(null))
+        assertEquals(EqPreset.ROCK.gains, Settings().gainsFor(song("Rock")))
+        assertNull(Settings().gainsFor(song("Sertanejo")))
+        assertNull(Settings(equalizer = false).gainsFor(song("Rock")))
+        assertEquals(EqPreset.BASS.gains, Settings(eqAuto = false, eqGains = EqPreset.BASS.gains).gainsFor(song("Rock")))
     }
 }

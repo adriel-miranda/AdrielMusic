@@ -1,6 +1,7 @@
 package com.adrielmusic.app
 
 import android.app.Application
+import android.os.PowerManager
 import androidx.room.Room
 import com.adrielmusic.app.data.MusicDatabase
 import com.adrielmusic.app.data.MusicRepository
@@ -31,6 +32,7 @@ import com.adrielmusic.app.playback.VerseListener
 import com.adrielmusic.app.playback.VerseTiming
 import com.adrielmusic.app.playback.SleepTimer
 import com.adrielmusic.app.playback.SongGenre
+import com.adrielmusic.app.playback.SongLanguage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -53,7 +55,7 @@ class AdrielMusicApp : Application() {
     val lyrics by lazy { SongLyrics(repository.dao, translator) }
     private val speech by lazy { SpeechPacks(this) }
     val verseTiming by lazy { VerseTiming(repository.dao, speech, { translator.languageOf(it) }, scope, lyrics::archivedTimes, VerseListener(this, speech)::times) }
-    val languages by lazy { LanguageFinder(repository.dao, { lyrics.of(it).getOrThrow()?.text.orEmpty() }, { translator.languageOf(it) }, { settings.settings.value.findLanguages }) }
+    val languages by lazy { LanguageFinder(repository.dao, { lyrics.of(it).getOrThrow()?.text.orEmpty() }, { translator.languageOf(it) }, { settings.settings.value.findLanguages }, { settings.settings.value.hearLanguages && !getSystemService(PowerManager::class.java).isPowerSaveMode }, { SongLanguage(this) }) }
     val artists by lazy {
         ArtistInfoSearch(File(filesDir, "artists"), { text ->
             // Uma linha por vez, para os parágrafos continuarem separados.
