@@ -145,7 +145,7 @@ export function NowPlaying() {
   return <div class="now-playing" role="dialog" aria-label="Player" style={dress.value}>
     <Glow />
     <header class="now-top"><IconButton icon="keyboard_arrow_down" size={32} label="Fechar o player" onClick={close} /><span class="soft">{song.album.trim() ? albumOf(song) : ''}</span><span class="space" />
-      <IconButton icon="bedtime" label={sleepText()} on={!!sleep.value} onClick={openSleep} /><IconButton icon="equalizer" label="Equalizador" on={settings.value.equalizer} onClick={() => { dialog.value = { kind: 'equalizer' } }} /><IconButton icon="more_vert" label="Opções da música" onClick={e => openSongMenu(e, song)} /></header>
+      <IconButton icon="bedtime" label={sleepText()} on={!!sleep.value} onClick={openSleep} /><IconButton icon="equalizer" label="Equalizador" on={settings.value.equalizer} onClick={() => { dialog.value = { kind: 'equalizer' } }} /><IconButton icon="share" label="Compartilhar" onClick={() => { dialog.value = { kind: 'share', song } }} /><IconButton icon="more_vert" label="Opções da música" onClick={e => openSongMenu(e, song)} /></header>
     <div class="now-body">
       <section class="now-left">
         <Artwork cover={song.cover} seed={seedOf(song)} class={`now-cover ${playing.value ? 'playing' : ''}`} />

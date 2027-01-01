@@ -2,12 +2,14 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { CenterCut, MonoCheck } from '../ui/centercut.js'
-import { appTheme, contrast, coverTheme, mainColors, readableOn } from '../ui/colors.js'
+import { drift, wrap } from '../ui/card.js'
+import { appTheme, cardColor, contrast, coverTheme, mainColors, readableOn } from '../ui/colors.js'
 import { LANGUAGES, languageName, videoUrl, buildLibrary, formatLong, formatTime, GENRES, genreWords, mainArtist, ROCK_STYLES, search, songsWithArtist, typedGenre } from '../ui/library.js'
 import { AVATARS, bestOf, comparison, dateOf, dayLabel, dayNumber, endOf, goals, listeningHistory, ListenTracker, readListens, SPANS, titleOf, weekRange } from '../ui/listening.js'
 import { lineAt, parseLrc } from '../ui/lyrics.js'
 import { Queue } from '../ui/queue.js'
-import { levelGain, preamp, PRESETS } from '../ui/sound.js'
+import { PHRASES, ROCK_PHRASES, soundStyle, WORDS } from '../ui/genres.js'
+import { gainsFor, levelGain, preamp, PRESETS, withAuto } from '../ui/sound.js'
 import { song } from './phone-double.mjs'
 
 test('biblioteca: ordena, agrupa e pesquisa sem acentos', () => {
@@ -216,6 +218,37 @@ test('som: o equalizador nunca passa do máximo e o volume equilibrado só abaix
   assert.equal(levelGain(null), 1)
   assert.equal(levelGain(-20), 1)
   assert.ok(Math.abs(levelGain(-10) - 0.501) < 0.001)
+})
+
+test('equalizador automático: as mesmas regras do celular', () => {
+  const kotlin = readFileSync(new URL('../../app/src/main/java/com/adrielmusic/app/data/Genres.kt', import.meta.url), 'utf8')
+  const table = (from, to) => { const at = kotlin.indexOf(from); return [...kotlin.slice(at, kotlin.indexOf(to, at)).matchAll(/"([^"]+)" to (?:"([^"]+)"|ANIME_RAP)/g)].map(m => [m[1], m[2] ?? 'Rap de anime']) }
+  assert.deepEqual([ROCK_PHRASES, PHRASES, Object.entries(WORDS)], [table('val rockPhrases', '.flatMap'), table('val phrases', '\n)'), table('val words', '.flatMap')])
+  const style = (genre, title = 'Farol') => soundStyle({ title, genre })
+  const all = (list, name) => { for (const g of list) assert.equal(style(g), name, g) }
+  all([...ROCK_STYLES, 'Rock', 'Metal', 'Punk', 'Hard Rock', 'Kawaii metal', 'Punk rock', 'Stoner metal', 'Math rock', 'Djent', 'Emocore'], 'Rock')
+  all(['Pop', 'K-pop', 'Synthpop', 'J-pop', 'Dance pop', 'Indie pop', 'Electropop'], 'Pop')
+  all(['Eletrônica', 'Phonk', 'Techno', 'Deep house', 'Trance', 'Dubstep', 'Drum and bass', 'EDM', 'Synthwave', 'Lo-fi'], 'Eletrônica')
+  all(['Folk', 'Bossa nova', 'Indie folk'], 'Acústico')
+  all(['', 'Rap', 'Rap de anime', 'Sertanejo', 'Clássica', 'Gênero inventado'], null)
+  assert.deepEqual(['Farol (Acústico)', 'Farol - Acoustic Version', 'Acústico', 'Farol (Ao vivo)'].map(t => style('Rock', t)), ['Acústico', 'Acústico', 'Rock', 'Rock'])
+  const rock = { title: 'Farol', genre: 'Nu metal' }, preset = name => PRESETS.find(p => p[0] === name)[1], auto = { equalizer: true, eqAuto: true, eqGains: [1, 1, 1, 1, 1] }
+  assert.deepEqual([gainsFor(auto, rock), gainsFor(auto, { ...rock, genre: 'Samba' }), gainsFor(auto, null), gainsFor({ ...auto, equalizer: false }, rock), gainsFor({ ...auto, eqAuto: false }, rock)], [preset('Rock'), null, null, null, [1, 1, 1, 1, 1]])
+  // Ajustes salvos pela versão anterior: quem tinha um som próprio fica com ele.
+  const own = { equalizer: true, eqGains: [7, 4, 0, 0, 0] }, flat = { equalizer: false, eqGains: [0, 0, 0, 0, 0] }, off = { equalizer: false, eqAuto: true }
+  assert.deepEqual([withAuto(own), withAuto(flat), withAuto(off)], [{ ...own, eqAuto: false }, { ...flat, equalizer: true, eqAuto: true }, off])
+})
+
+test('compartilhar: o fundo sempre cobre o cartão, emenda, e o texto cabe', () => {
+  for (let i = 0; i <= 400; i++) { const d = drift(i / 400); assert.ok(d.scale - 1 >= Math.abs(d.x) && d.scale - 1 >= Math.abs(d.y), `volta ${i}`) }
+  const [a, b] = [drift(0), drift(1)]
+  for (const k of ['scale', 'x', 'y']) assert.ok(Math.abs(a[k] - b[k]) < 1e-9)
+  const fits = t => [...t].length <= 10
+  assert.deepEqual(wrap('Quando eu crescer', 2, fits), ['Quando eu', 'crescer'])
+  assert.deepEqual(wrap('Quando eu crescer vou ser feliz', 2, fits), ['Quando eu', 'crescer v…'])
+  assert.deepEqual(wrap('Supercalifragilístico', 3, fits), ['Supercalif', 'ragilístic', 'o'])
+  assert.deepEqual([wrap('カワキヲアメクカワキヲアメク', 2, fits), wrap('', 2, fits)], [['カワキヲアメクカワキ', 'ヲアメク'], []])
+  for (const c of [[255, 255, 0], [255, 255, 255], [0, 0, 0], [30, 200, 255]]) assert.ok(contrast([255, 255, 255], [1, 3, 5].map(i => parseInt(cardColor(c).slice(i, i + 2), 16))) >= 4.4)
 })
 
 test('a instalação leva só o que o programa usa', () => {

@@ -2,13 +2,14 @@ import { batch, computed, effect, signal } from '@preact/signals'
 import { appTheme, brandColors, coverTheme, cssColors, mainColors } from './colors.js'
 import { buildLibrary, languageName, songCount } from './library.js'
 import { goals, listeningHistory, readListens } from './listening.js'
+import { withAuto } from './sound.js'
 
 export const desktop = window.desktop
 
 // ---- Ajustes ------------------------------------------------------------------------------------
 const DEFAULTS = {
   theme: null, accent: null, effects: true, sort: 'TITLE', volume: 0.8, muted: false, speed: 1, crossfade: 0, evenVolume: null,
-  equalizer: false, eqGains: [0, 0, 0, 0, 0], liveLyrics: true, translate: false, rememberQueue: true, karaokeVoice: 'OFF',
+  equalizer: true, eqAuto: true, eqGains: [0, 0, 0, 0, 0], liveLyrics: true, translate: false, rememberQueue: true, karaokeVoice: 'OFF',
 }
 export const settings = signal(DEFAULTS)
 export function update(change) {
@@ -194,7 +195,7 @@ export async function start() {
   const first = await desktop.ask('start')
   savedQueue = first.queue
   batch(() => {
-    settings.value = { ...DEFAULTS, ...first.settings }
+    settings.value = { ...DEFAULTS, ...withAuto(first.settings) }
     data.value = first.library
     phone.value = first.status
     clock.value = first.clock

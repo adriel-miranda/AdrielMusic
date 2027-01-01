@@ -1,7 +1,7 @@
 {
   "name": "adrielmusic",
   "productName": "AdrielMusic",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "description": "Suas músicas, sempre com você!",
   "author": "AdrielMusic",
   "license": "UNLICENSED",
@@ -21,17 +21,29 @@
     "electron": "45.8.2",
     "electron-builder": "^26.18.0",
     "esbuild": "^0.28.0",
+    "mediabunny": "1.66.8",
     "preact": "^11.3.0"
   },
   "build": {
     "appId": "com.adrielmusic.windows",
     "productName": "AdrielMusic",
     "copyright": "AdrielMusic",
-    "directories": { "output": "dist", "buildResources": "build" },
-    "files": ["main/**", "app/**", "package.json", "!**/*.map"],
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main/**",
+      "app/**",
+      "package.json",
+      "!**/*.map"
+    ],
     "asar": true,
     "publish": null,
-    "electronLanguages": ["pt-BR", "en-US"],
+    "electronLanguages": [
+      "pt-BR",
+      "en-US"
+    ],
     "electronFuses": {
       "runAsNode": false,
       "enableNodeOptionsEnvironmentVariable": false,
@@ -39,7 +51,17 @@
       "enableEmbeddedAsarIntegrityValidation": true,
       "onlyLoadAppFromAsar": true
     },
-    "win": { "target": [{ "target": "nsis", "arch": ["x64"] }], "icon": "build/icon.ico" },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico"
+    },
     "nsis": {
       "artifactName": "AdrielMusic-Windows-${version}.${ext}",
       "oneClick": true,
@@ -52,7 +74,9 @@
       "shortcutName": "AdrielMusic",
       "uninstallDisplayName": "AdrielMusic",
       "deleteAppDataOnUninstall": true,
-      "installerLanguages": ["pt_BR"],
+      "installerLanguages": [
+        "pt_BR"
+      ],
       "language": "1046"
     }
   }

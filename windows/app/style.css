@@ -305,6 +305,19 @@ button.period-line:hover { background: var(--layer4); }
 .bands label { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 13px; text-align: center; }
 .bands output { font-variant-numeric: tabular-nums; }
 .vertical { writing-mode: vertical-lr; direction: rtl; height: 170px; accent-color: var(--primary); }
+.share { display: flex; flex-direction: column; align-items: center; gap: 12px; overflow-y: auto; text-align: center; }
+.share .card { height: min(384px, 44vh); aspect-ratio: 9 / 16; flex: none; border-radius: 16px; background: var(--layer4); }
+.share .film { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.share .buttons { justify-content: center; margin-top: 0; }
+.swatches { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.swatch { width: 44px; height: 44px; padding: 4px; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--line); }
+.swatch[aria-checked=true] { box-shadow: inset 0 0 0 2px var(--text); }
+.swatch span { display: grid; place-items: center; width: 100%; height: 100%; overflow: hidden; border-radius: 50%; background: var(--layer4); }
+.swatch img { width: 100%; height: 100%; object-fit: cover; }
+.swatch .blurred { filter: blur(7px); transform: scale(1.5); }
+.swatch[aria-label="Cartão de papel"] .icon { color: #17131A; }
+.making { width: 100%; }
+.making progress { width: 100%; }
 .toasts { position: fixed; left: 0; right: 0; bottom: 116px; z-index: 40; display: grid; place-items: center; pointer-events: none; }
 .toasts p { max-width: min(620px, 90vw); padding: 12px 20px; border-radius: 12px; background: var(--text); color: var(--background); font-weight: 500; animation: rise 0.2s ease-out; }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } }

@@ -101,6 +101,7 @@ export function openSongMenu(event, song, playlist) {
     known && { icon: 'album', label: 'Ir para o álbum', run: () => goToAlbum(song) },
     hasGenres.value && { icon: 'category', label: song.genre ? `Gênero: ${song.genre}` : 'Escolher o gênero', run: () => { dialog.value = { kind: 'genre', songs: [song] } } },
     hasLanguages.value && { icon: 'language', label: song.language ? `Idioma: ${languageName(song.language)}` : 'Escolher o idioma', run: () => { dialog.value = { kind: 'language', songs: [song] } } },
+    { icon: 'share', label: 'Compartilhar', run: () => { dialog.value = { kind: 'share', song } } },
     { icon: 'smart_display', label: 'Ver clipe no YouTube', run: () => window.open(videoUrl(song)) },
     playlist && { icon: 'delete', label: 'Tirar desta playlist', run: () => removeFromPlaylist(playlist, song) },
   ].filter(Boolean) }

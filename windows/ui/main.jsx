@@ -7,6 +7,7 @@ import { Page } from './pages.jsx'
 import { Artwork, Icon, IconButton, Menu, GenreDialog, LanguageDialog, PlaylistsDialog, CountingDialog, Wordmark, closeDialog } from './parts.jsx'
 import { current, next, position, previous, restore, seek, setVolume, toggle } from './player.js'
 import { EqualizerDialog } from './settings.jsx'
+import { ShareDialog } from './share.jsx'
 import { back, canBack, canForward, dialog, forward, go, library, menu, phone, player, ready, route, setQuery, settings, start, toast } from './state.js'
 
 const Nav = ({ icon, label, on, onClick }) => <button type="button" class={`nav ${on ? 'on' : ''}`} aria-current={on ? 'page' : undefined} onClick={onClick}><Icon name={icon} />{label}</button>
@@ -52,7 +53,7 @@ function App() {
   const d = dialog.value
   return <>
     {connected ? <><Shell /><NowPlaying /><Karaoke /></> : <Connect />}
-    {d?.kind === 'playlists' && <PlaylistsDialog songs={d.songs} />}{d?.kind === 'genre' && <GenreDialog songs={d.songs} />}{d?.kind === 'language' && <LanguageDialog songs={d.songs} />}{d?.kind === 'equalizer' && <EqualizerDialog />}{d?.kind === 'counting' && <CountingDialog />}
+    {d?.kind === 'playlists' && <PlaylistsDialog songs={d.songs} />}{d?.kind === 'genre' && <GenreDialog songs={d.songs} />}{d?.kind === 'language' && <LanguageDialog songs={d.songs} />}{d?.kind === 'equalizer' && <EqualizerDialog />}{d?.kind === 'share' && <ShareDialog key={d.song.id} song={d.song} />}{d?.kind === 'counting' && <CountingDialog />}
     <Menu />
     <div class="toasts" role="status">{toast.value && <p key={toast.value.at}>{toast.value.text}</p>}</div>
   </>

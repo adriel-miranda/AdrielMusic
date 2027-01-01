@@ -1,9 +1,9 @@
 // Gera ui/icons.js com os desenhos usados na tela (Material Icons, do Google, licença Apache 2.0).
 import { readFileSync, writeFileSync } from 'node:fs'
 
-const NAMES = `add album arrow_back arrow_forward auto_awesome bar_chart bedtime category check check_circle chevron_right close computer delete drag_handle emoji_events equalizer
+const NAMES = `add add_photo_alternate album arrow_back arrow_forward auto_awesome bar_chart bedtime category check check_circle chevron_right close computer content_copy delete download drag_handle emoji_events equalizer folder_open
 favorite favorite_border graphic_eq help_outline home keyboard_arrow_down language library_music link_off local_fire_department lock lyrics mic mic_off more_vert music_note
-pause person play_arrow playlist_add queue_music refresh repeat repeat_one replay search settings shuffle skip_next skip_previous smart_display smartphone sort
+pause person play_arrow playlist_add queue_music refresh repeat repeat_one replay search settings share shuffle skip_next skip_previous smart_display smartphone sort sticky_note_2
 translate volume_down volume_off volume_up wifi wifi_off`.split(/\s+/)
 const folder = new URL('../node_modules/@material-design-icons/svg/round/', import.meta.url)
 const lines = NAMES.map(name => {

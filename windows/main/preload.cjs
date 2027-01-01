@@ -1,6 +1,6 @@
 const { contextBridge, ipcRenderer } = require('electron')
 
-const ASKS = ['start', 'discover', 'look', 'pair', 'forget', 'check', 'api', 'send', 'save', 'playing', 'colors', 'fullscreen']
+const ASKS = ['start', 'discover', 'look', 'pair', 'forget', 'check', 'api', 'send', 'save', 'playing', 'colors', 'fullscreen', 'save-card', 'copy-card', 'show-card']
 const EVENTS = ['status', 'library', 'found', 'command']
 
 contextBridge.exposeInMainWorld('desktop', {

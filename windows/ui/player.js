@@ -3,7 +3,7 @@ import { Engine } from './engine.js'
 import { artistOf, albumOf } from './library.js'
 import { ListenTracker } from './listening.js'
 import { Queue } from './queue.js'
-import { levelGain } from './sound.js'
+import { gainsFor, levelGain } from './sound.js'
 import { api, clock, coverUrl, desktop, library, online, player as screens, say, setSong, setting, settings, takeSavedQueue, update, wearCover } from './state.js'
 
 export const queue = signal(new Queue())
@@ -236,7 +236,8 @@ async function measure(song) {
 const applyVolume = () => engine.setVolume(settings.value.muted ? 0 : settings.value.volume)
 effect(applyVolume)
 effect(() => engine.setSpeed(settings.value.speed))
-effect(() => { const s = settings.value; engine.setEqualizer(s.equalizer && s.eqGains.some(g => g) ? s.eqGains : null) })
+const equalizing = computed(() => gainsFor(settings.value, current.value))
+effect(() => engine.setEqualizer(equalizing.value))
 effect(() => { const on = setting('evenVolume'), song = untracked(() => current.value); if (song) { engine.setLevel(on ? levelGain(song.loud) : 1); untracked(() => measure(song)) } })
 
 /** Com o karaokê aberto, a música preparada toca na versão sem voz, do mesmo ponto; nas outras, a voz é reduzida na hora. */

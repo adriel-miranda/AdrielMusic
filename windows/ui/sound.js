@@ -1,3 +1,5 @@
+import { soundStyle } from './genres.js'
+
 /** Faixas do equalizador, iguais às do celular. */
 export const BANDS = [[60, 'Graves'], [230, 'Médio-graves'], [910, 'Médios'], [3_600, 'Médio-agudos'], [14_000, 'Agudos']]
 export const MAX_DB = 12
@@ -7,6 +9,16 @@ export const PRESETS = [
 ]
 export const Q = 0.8
 export const presetName = gains => PRESETS.find(([, g]) => g.every((v, i) => v === gains[i]))?.[0] ?? 'Personalizado'
+
+/** O ajuste do gênero da música; normal quando nenhum combina. */
+export const styleOf = song => PRESETS.find(([name]) => name === soundStyle(song)) ?? PRESETS[0]
+/** Os ganhos para esta música: os do gênero dela, no automático, ou os escolhidos pela pessoa. Nulo: som original. */
+export function gainsFor(settings, song) {
+  const gains = settings.eqAuto ? styleOf(song)[1] : settings.eqGains
+  return settings.equalizer && gains.some(g => g) ? gains : null
+}
+/** Quem já tinha um ajuste próprio continua com ele; para os outros, o automático começa ligado. */
+export const withAuto = saved => !saved || saved.eqAuto !== undefined ? saved : saved.equalizer && saved.eqGains?.some(g => g) ? { ...saved, eqAuto: false } : { ...saved, equalizer: true, eqAuto: true }
 
 /** Quanto um filtro de sino multiplica uma frequência (a mesma fórmula RBJ que o navegador usa). */
 export function response(center, gainDb, frequency, sampleRate) {

@@ -1,6 +1,7 @@
 // Abre o programa inteiro, com um celular de mentira, e mede o som que sai.
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -13,6 +14,8 @@ let electron = null
 try { electron = require('playwright')._electron } catch { /* sem o Playwright, só os outros testes rodam */ }
 const skip = !electron && 'precisa do Playwright'
 const root = join(import.meta.dirname, '..'), data = mkdtempSync(join(tmpdir(), 'adrielmusic-app-'))
+let ffprobe = true
+try { execFileSync('ffprobe', ['-version'], { stdio: 'ignore' }) } catch { ffprobe = false }
 const wait = ms => new Promise(done => setTimeout(done, ms))
 const HOST = '127.0.0.4'
 let phone, app, page
@@ -51,9 +54,10 @@ before(async () => {
   if (skip) return
   phone = new PhoneDouble({ songs: [
     song(1, 'A curta', 'Lia', { trimStart: 1_000, trimEnd: 5_000 }), song(2, 'B segunda', 'Lia', { trimEnd: 6_000 }),
-    song(3, 'C cantada', 'Rui', { cover: 'artwork-a.jpg' }), song(4, 'D preparada', 'Rui', { karaoke: true }), song(5, 'E apagada', 'Rui'), song(6, 'F longa', 'Rui', { duration: 150_000 }),
+    song(3, 'C cantada', 'Rui', { cover: 'artwork-a.jpg' }), song(4, 'D preparada', 'Rui', { karaoke: true, cover: 'artwork-b.png' }), song(5, 'E apagada', 'Rui'), song(6, 'F longa', 'Rui', { duration: 150_000 }),
   ] })
   Object.assign(phone.files, { 1: wav(40, { tone: 300 }), 2: wav(40, { tone: 500 }), 3: wav(40, { voice: 1_000 }), 4: wav(40, { voice: 1_000 }), '4-OFF': wav(40), 6: wav(150, { tone: 400 }) })
+  phone.covers['artwork-b.png'] = readFileSync(join(root, 'app', 'icone.png'))
   const synced = '[00:01.00]Primeiro verso\n[00:20.00]Verso do meio\n[00:30.00]Último verso'
   phone.lyrics[3] = { synced, text: 'Primeiro verso' }; phone.lyrics[4] = { synced, text: 'Primeiro verso' }
   await phone.start(PORTS[0], HOST)
@@ -140,6 +144,64 @@ test('equalizador e volume', { skip }, async () => {
   await page.click('.bar [aria-label="Tirar o som"]'); await wait(500)
   assert.ok((await loudness(300))[1] < 0.001, 'não silenciou')
   await page.click('.bar [aria-label="Ligar o som"]')
+})
+
+test('equalizador automático: segue o gênero, desliga e aceita ajuste próprio', { skip }, async () => {
+  await songs(); await play('F longa')
+  await page.click('.bar [aria-label="Abrir o player"]'); await page.click('.now-top [aria-label="Equalizador"]')
+  const chip = () => page.textContent('.window .chip.on'), bands = async () => (await page.locator('.bands output').allTextContents()).join(' ')
+  assert.equal(await chip(), 'Automático')
+  assert.equal(await bands(), '0 dB 0 dB 0 dB 0 dB 0 dB')
+  await until(async () => await level(400) > 0.04, 'sem som')
+  const before = await level(400)
+  phone.library.songs.find(s => s.id === 6).genre = 'Nu metal'; phone.changed(); await page.evaluate(() => window.desktop.ask('check'))
+  await until(async () => await bands() === '+5 dB +2 dB -2 dB +3 dB +5 dB', 'não seguiu o gênero')
+  assert.match(await page.textContent('.window .setting .soft'), /Nu metal: usando o estilo Rock/)
+  await until(async () => await level(400) < before * 0.85, 'o som não mudou')
+  await page.click('.window .chip:text-is("Mais graves")')
+  assert.deepEqual([await chip(), await bands()], ['Mais graves', '+7 dB +4 dB 0 dB 0 dB 0 dB'])
+  await page.keyboard.press('Escape'); await page.keyboard.press('Escape')
+  await page.click('.top [aria-label="Configurações"]')
+  const toggle = page.locator('.setting:has-text("Equalizador conforme a música") input')
+  assert.equal(await toggle.isChecked(), false)
+  await toggle.click(); assert.equal(await toggle.isChecked(), true)
+  phone.library.songs.find(s => s.id === 6).genre = ''; phone.changed(); await page.evaluate(() => window.desktop.ask('check'))
+})
+
+test('compartilhar: salva a capa em movimento em vídeo, copia a imagem e aceita foto e vídeo da pessoa', { skip }, async () => {
+  const target = join(data, 'cartao')
+  await app.evaluate(({ dialog, clipboard }, target) => {
+    globalThis.names = []; clipboard.clear()
+    dialog.showSaveDialog = async (_, o) => { globalThis.names.push(o.defaultPath); return { filePath: `${target}.${o.filters[0].extensions[0]}` } }
+  }, target)
+  await songs()
+  await page.click('.song:has-text("D preparada")', { button: 'right' }); await page.click('.menu [role=menuitem]:has-text("Compartilhar")')
+  await page.waitForSelector('.swatch[aria-label="Capa em movimento"][aria-checked=true]')
+  const save = async () => { await page.click('.share .button:has-text("Salvar")'); await page.waitForSelector('.share .button:has-text("Mostrar na pasta")', { timeout: 90_000 }) }
+  await save()
+  const probe = () => { const [v, ...more] = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-count_frames', '-show_streams', '-of', 'json', `${target}.mp4`])).streams; assert.equal(more.length, 0); return [v.codec_name, v.width, v.height, Number(v.nb_read_frames), Math.round(v.duration * 10) / 10] }
+  if (ffprobe) assert.deepEqual(probe(), ['h264', 1080, 1920, 240, 8])
+  assert.equal(readFileSync(`${target}.mp4`).toString('latin1', 4, 8), 'ftyp')
+  await page.click('.swatch[aria-label="Cartão de papel"]')
+  await page.click('.share .button:has-text("Copiar")')
+  await until(() => app.evaluate(async ({ clipboard, nativeImage }) => {
+    if (!await clipboard.has('image/png')) return false
+    const blob = await (await clipboard.read())[0].getType('image/png'), { width, height } = nativeImage.createFromBuffer(Buffer.from(await blob.arrayBuffer())).getSize()
+    return width === 1080 && height === 1920
+  }), 'não copiou')
+  await save()
+  assert.equal(readFileSync(`${target}.png`).readUInt32BE(16), 1080)
+  await page.setInputFiles('.share input[type=file]', join(root, 'app', 'icone.png'))
+  await page.waitForSelector('.swatch[aria-label="Sua foto ou vídeo"][aria-checked=true] img')
+  await page.setInputFiles('.share input[type=file]', `${target}.mp4`)
+  await page.waitForSelector('.share .film', { state: 'attached' })
+  await save()
+  if (ffprobe) assert.deepEqual(probe(), ['h264', 1080, 1920, 240, 8])
+  await page.setInputFiles('.share input[type=file]', { name: 'quebrado.mp4', mimeType: 'video/mp4', buffer: Buffer.from('nada') })
+  await page.waitForSelector('.share .problem')
+  assert.match((await app.evaluate(() => globalThis.names)).join(), /D preparada - Rui\.mp4.*D preparada - Rui\.png/)
+  await page.keyboard.press('Escape')
+  assert.equal(await page.locator('.share').count(), 0)
 })
 
 test('favorita e playlist vão para o celular', { skip }, async () => {

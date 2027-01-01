@@ -1,5 +1,6 @@
-import { app, BrowserWindow, ipcMain, Menu, nativeImage, nativeTheme, protocol, safeStorage, screen, session, shell } from 'electron'
+import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, Menu, nativeImage, nativeTheme, protocol, safeStorage, screen, session, shell } from 'electron'
 import { readFileSync } from 'node:fs'
+import { writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -79,6 +80,21 @@ async function run() {
   answer('api', (method, path, body, timeout) => method === 'GET' || method === 'POST' ? phone.api(method, String(path), body, timeout) : null)
   answer('send', (path, body) => phone.send(String(path), body))
   answer('save', (key, value) => { if (key === 'settings' || key === 'queue') store.set(key, value) })
+  // O cartão de compartilhar: a pessoa escolhe onde guardar, e só o último salvo pode ser mostrado na pasta.
+  let card = null
+  answer('save-card', async (name, bytes, video) => {
+    const extension = video ? 'mp4' : 'png'
+    const clean = String(name).replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80).replace(/[. ]+$/, '') || 'AdrielMusic'
+    const { filePath } = await dialog.showSaveDialog(window, {
+      defaultPath: join(app.getPath(video ? 'videos' : 'pictures'), `${clean}.${extension}`), filters: [{ name: video ? 'Vídeo MP4' : 'Imagem PNG', extensions: [extension] }],
+    })
+    if (!filePath) return 'cancelled'
+    try { await writeFile(filePath, Buffer.from(bytes)) } catch { return 'failed' }
+    card = filePath
+    return 'saved'
+  })
+  answer('copy-card', bytes => clipboard.write([new ClipboardItem({ 'image/png': new Blob([bytes], { type: 'image/png' }) })]))
+  answer('show-card', () => { if (card) shell.showItemInFolder(card) })
   answer('fullscreen', on => window.setFullScreen(!!on))
   answer('colors', ({ background, text, dark }) => {
     nativeTheme.themeSource = dark ? 'dark' : 'light'

@@ -24,6 +24,13 @@ function fromHsl([h, s, l]) {
   const [r, g, b] = h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x]
   return [r, g, b].map(v => (v + m) * 255)
 }
+/** A cor mais presente na capa, escura o bastante para o texto branco, como em ShareCard.kt. */
+export function cardColor(main) {
+  let [h, s, l] = toHsl(main)
+  l = clamp(l, 0.18, 0.36)
+  while (contrast([255, 255, 255], fromHsl([h, s, l])) < 4.5 && l > 0.1) l -= 0.02
+  return hex(fromHsl([h, s, l]))
+}
 const lightness = (c, change) => { const [h, s, l] = toHsl(c); return fromHsl([h, s, clamp(change(l))]) }
 
 /** As três cores principais de uma imagem RGBA. Capas em preto e branco dão tons de cinza. */
