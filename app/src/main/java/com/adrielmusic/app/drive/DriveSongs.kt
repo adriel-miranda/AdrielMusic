@@ -12,6 +12,7 @@ import androidx.core.net.toUri
 import com.adrielmusic.app.data.DriveFile
 import com.adrielmusic.app.data.MusicRepository
 import com.adrielmusic.app.data.Settings
+import com.adrielmusic.app.data.KeptOffline
 import com.adrielmusic.app.data.Song
 import com.adrielmusic.app.playback.SongShrinker
 import kotlinx.coroutines.CancellationException
@@ -36,6 +37,9 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.coroutineContext
 
 enum class Link { NONE, METERED, FREE }
+
+/** O que aconteceu com a música que a pessoa acabou de marcar para ficar offline. */
+enum class Kept { HERE, DOWNLOADED, WAITS_WIFI, NO_INTERNET, NO_SPACE, GONE }
 
 data class DriveWork(val label: String, val done: Int, val total: Int)
 
@@ -179,10 +183,35 @@ class DriveSongs(
         }
     }
 
+    /**
+     * Traz agora a original de uma música marcada pela própria pessoa, sem esperar a fila das playlists. Vale também nos dados
+     * móveis, se ela deixou o Drive usá-los.
+     */
+    suspend fun keepNow(song: Song): Kept = withContext(Dispatchers.IO) {
+        val id = song.driveId ?: return@withContext Kept.HERE
+        val wasHere = DriveCache.original(id) != null
+        if (!wasHere) {
+            when (blocked()) { null -> Unit; DriveProblem.WIFI_ONLY -> return@withContext Kept.WAITS_WIFI; else -> return@withContext Kept.NO_INTERNET }
+            if (context.noBackupFilesDir.usableSpace < (dao.driveFile(song.fileKey)?.size ?: 0) + RESERVE) return@withContext Kept.NO_SPACE
+        }
+        try {
+            fetch(id, original = true)
+        } catch (e: DriveException) {
+            return@withContext if (e.problem == DriveProblem.GONE) Kept.GONE else Kept.NO_INTERNET
+        } catch (_: IOException) {
+            return@withContext Kept.NO_INTERNET
+        }
+        // Na pasta das marcadas, o limite de espaço não a apaga.
+        if (song.fileKey in dao.keptSongs().map { it.fileKey }) DriveCache.file(id).let { if (it.isFile) it.renameTo(DriveCache.kept(id)) }
+        if (wasHere) Kept.HERE else Kept.DOWNLOADED
+    }
+
     /** As marcadas passam a ter o arquivo original em uma pasta sem limite; as desmarcadas voltam para a das recentes. */
     private suspend fun keepOffline() = withContext(Dispatchers.IO) {
         if (!isOn) return@withContext
-        val ids = dao.keptSongs().mapNotNull { it.driveId }
+        // Primeiro as escolhidas uma a uma; depois, as das playlists e das favoritas.
+        val marked = dao.kept().toSet()
+        val ids = dao.keptSongs().sortedByDescending { KeptOffline.song(it.fileKey) in marked }.mapNotNull { it.driveId }
         val wanted = ids.toHashSet()
         DriveCache.keptFiles.filter { it.name !in wanted }.forEach { file -> file.setLastModified(System.currentTimeMillis()); file.renameTo(DriveCache.file(file.name)) }
         DriveCache.trim(limit)

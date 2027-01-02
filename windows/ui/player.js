@@ -1,4 +1,5 @@
 import { computed, effect, signal, untracked } from '@preact/signals'
+import { moreAfter } from './artists.js'
 import { Engine } from './engine.js'
 import { artistOf, albumOf } from './library.js'
 import { ListenTracker } from './listening.js'
@@ -198,9 +199,24 @@ function tick() {
 }
 setInterval(tick, 50)
 
+/** Na última da fila, põe músicas parecidas depois dela. */
+let asked = { uid: null, until: 0 }
+async function keepPlaying() {
+  const isEnding = () => settings.value.keepPlaying && playing.value && queue.value.repeat === 'off' && queue.value.next(false) === null && !sleep.value?.song
+  const song = current.value, uid = queue.value.current?.uid
+  // Três segundos depois de começar: quem está só pulando músicas não enche a fila.
+  if (!song || !online.value || !isEnding() || position.value < 3_000 || (asked.uid === uid && Date.now() < asked.until)) return
+  asked = { uid, until: Date.now() + 15_000 }
+  const more = (await moreAfter(song, queue.value.items.map(i => i.id)))?.filter(id => library.value.byId.has(id))
+  if (!more?.length || !isEnding() || queue.value.current?.uid !== uid) return
+  queue.value = queue.value.add(more)
+  save()
+}
+
 let saves = 0, stuck = 0
 setInterval(() => {
   tracker.tick()
+  keepPlaying()
   if (lost && online.value && Date.now() > lost.retry) {
     if (queue.value.current?.uid === lost.uid) start(queue.value.index, { at: lost.at })
     else lost = null

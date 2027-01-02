@@ -4,9 +4,9 @@ import { formatLong, formatNumber, genreName, languageName, mainArtist, plays, s
 import { AVATARS, bestOf, comparison, dateOf, datesOf, DAY_PARTS, dayLabel, dayName, endOf, MONTHS, SPANS, titleOf, todayNumber, UNLOCKED, weekRange, yearStart } from './listening.js'
 import { Artwork, Avatar, Chips, Empty, Icon, IconButton, SongList } from './parts.jsx'
 import { current, enqueue, playAll, playing, playNext, playSongs, resume } from './player.js'
-import { achievements, createPlaylist, dialog, go, hasGenres, hasLanguages, hasNews, history, library, loadListens, menu, online, phone, route, say, setting, settings, update } from './state.js'
+import { achievements, createPlaylist, dialog, go, hasGenres, hasLanguages, hasNews, hasWorkout, history, library, loadListens, menu, offline, offlineItem, online, phone, route, say, setting, settings, update } from './state.js'
 import { Settings } from './settings.jsx'
-import { findVerses, loadMixes, mixes, similarTo } from './artists.js'
+import { findVerses, loadMixes, loadWorkout, mixes, similarTo, workout } from './artists.js'
 import { ArtistPicture, ArtistStory, Countries, Country } from './world.jsx'
 
 const capital = text => text[0].toUpperCase() + text.slice(1)
@@ -58,6 +58,7 @@ function Home() {
     </button>}
     {l.recentlyPlayed.length > 0 && <Section title="Tocadas recentemente"><SongCards songs={l.recentlyPlayed} /></Section>}
     {mixes.value?.length > 0 && <Section title="Feitas para você"><Shelf>{mixes.value.map(m => <MixCard key={m.id} m={m} />)}</Shelf></Section>}
+    {hasWorkout.value && <button type="button" class="goals-card" onClick={() => go('workout')}><Icon name="directions_run" size={30} /><span class="song-text"><span class="title">Modo treino</span><span class="soft">Músicas escolhidas pelo ritmo, das calmas às agitadas</span></span></button>}
     {h && <button type="button" class="goals-card" onClick={() => go('stats')}><Icon name="bar_chart" size={30} /><span class="song-text"><span class="title">Sua semana em música</span><span class="soft">{week.plays ? `${minutes(week.minutes)} · ${week.songs[0].title}` : 'Ouça uma música para começar a semana.'}</span></span></button>}
     {special && h?.get('year', yearStart(special)).plays > 0 && <YearCard year={special} />}
     {h && <Section title={`Mais ouvidas de ${MONTHS[today.getMonth()]}`} onAll={() => go('stats', { span: 'month', start: SPANS.month.start(day), detail: 'songs' })}>
@@ -77,6 +78,7 @@ function Home() {
 const LanguageCard = ({ l }) => <Card cover={l.cover} seed={l.name} icon="language" title={l.name} detail={songCount(l.songs.length)} onClick={() => go('language', { key: l.tag })} onPlay={() => playAll(l.songs, true)} />
 const TABS = [['songs', 'Músicas'], ['playlists', 'Playlists'], ['artists', 'Artistas'], ['albums', 'Álbuns'], ['genres', 'Gêneros'], ['languages', 'Idiomas'], ['countries', 'Países'], ['favorites', 'Favoritas'], ['recent', 'Recentes']]
 
+const offlineText = (item, songs) => !offline.value?.has(item) ? '' : (away => away ? ` · Originais no celular: ${songs.length - away} de ${songs.length}` : ' · Offline no celular')(songs.filter(s => s.away || s.small).length)
 const PlayBar = ({ songs, children }) => <div class="play-bar">{children}<span class="space" />
   <IconButton icon="shuffle" label="Tocar no aleatório" class="accent" onClick={() => playAll(songs, true)} />
   <button type="button" class="round-play" aria-label="Tocar em ordem" title="Tocar em ordem" onClick={() => playAll(songs, false)}><Icon name="play_arrow" size={28} /></button>
@@ -97,7 +99,7 @@ function Library() {
     <Chips label="Mostrar" options={TABS.filter(t => t[0] === 'genres' ? hasGenres.value : t[0] === 'languages' ? hasLanguages.value : t[0] === 'countries' ? hasNews.value : true)} value={tab} onSelect={t => { route.value = { page: 'library', tab: t } }} />
     {tab === 'songs' && <><PlayBar songs={l.songs}><SortButton /><span class="soft">{songCount(l.songs.length)}</span></PlayBar><SongList songs={l.songs} /></>}
     {tab === 'recent' && <><PlayBar songs={l.recentlyAdded}><span class="soft">Últimas adicionadas</span></PlayBar><SongList songs={l.recentlyAdded} /></>}
-    {tab === 'favorites' && (l.favorites.length ? <><PlayBar songs={l.favorites}><span class="soft">{songCount(l.favorites.length)}</span></PlayBar><SongList songs={l.favorites} /></> : <Empty icon="favorite" title="Nenhuma favorita ainda" text="Clique no coração de uma música para guardá-la aqui." />)}
+    {tab === 'favorites' && (l.favorites.length ? <><PlayBar songs={l.favorites}><span class="soft">{songCount(l.favorites.length)}{offlineText('favoritas', l.favorites)}</span>{(o => o && <IconButton icon={o.icon} label={o.label} on={offline.value.has('favoritas')} onClick={o.run} />)(offlineItem('favoritas', 'Tudo nas favoritas'))}</PlayBar><SongList songs={l.favorites} /></> : <Empty icon="favorite" title="Nenhuma favorita ainda" text="Clique no coração de uma música para guardá-la aqui." />)}
     {tab === 'playlists' && <Playlists />}
     {tab === 'artists' && <div class="grid">{l.artists.map(a => <ArtistCard key={a.key} a={a} />)}</div>}
     {tab === 'genres' && <div class="grid">{l.genres.map(g => <GenreCard key={g.name} g={g} />)}</div>}
@@ -124,6 +126,7 @@ function Detail({ kind, title, detail, cover, icon, round, songs, playlist, empt
     menu.value = { x: box.left, y: box.bottom, items: [
       { icon: 'skip_next', label: 'Tocar a seguir', run: () => playNext(songs) }, { icon: 'queue_music', label: 'Adicionar à fila', run: () => enqueue(songs) },
       { icon: 'playlist_add', label: 'Adicionar a uma playlist', run: () => { dialog.value = { kind: 'playlists', songs } } },
+      ...(playlist && offline.value ? [offlineItem(`p:${playlist.id}`, `“${playlist.name}”`)] : []),
       ...(genre !== undefined ? [{ icon: 'category', label: genre ? 'Trocar o gênero de todas' : 'Escolher o gênero de todas', run: () => { dialog.value = { kind: 'genre', songs } } }] : []),
       ...(language !== undefined ? [{ icon: 'language', label: language ? 'Trocar o idioma de todas' : 'Escolher o idioma de todas', run: () => { dialog.value = { kind: 'language', songs } } }] : []),
     ] }
@@ -165,6 +168,30 @@ function Similar() {
   const songs = songsById(found.value), title = `Parecidas com “${song.title}”`
   return <Detail kind="Feita para você" title={title} detail={`Pelo gênero, artista, idioma e o que você ouve junto · ${length(songs)}`} cover={song.cover} icon="auto_awesome" songs={songs} save={songs.length ? saveAs(title, songs) : null} empty="Nenhuma parecida na biblioteca por enquanto. Escolher o gênero da música ajuda." />
 }
+
+const PACES = { LIGHT: ['Leve', 'As mais calmas: caminhada e alongamento'], MEDIUM: ['Médio', 'As do meio: musculação e bicicleta'], STRONG: ['Forte', 'As mais agitadas: corrida e treino intenso'], RISING: ['Crescente', 'Começa calmo, acelera e desacelera no fim'] }
+function Workout() {
+  const { pace, minutes: time, list, failed } = workout.value
+  useEffect(() => { if (online.value && !workout.value.list?.ready) loadWorkout() }, [online.value])
+  if (!hasWorkout.value) return <Empty icon="directions_run" title="Modo treino" text="Atualize o AdrielMusic do celular para usar o modo treino aqui." />
+  const again = <button type="button" class="button" onClick={() => loadWorkout()}><Icon name="refresh" size={20} />Tentar de novo</button>
+  if (!list) return failed || !online.value ? <Empty icon="wifi_off" title="O celular não respondeu" text="É ele que escolhe as músicas pelo ritmo. Tente de novo quando ele estiver por perto.">{again}</Empty> : <Loading />
+  const total = library.value.songs.length, measuring = list.measuring && list.checked < total
+  if (!list.ready) return list.measuring ? <Empty icon="directions_run" title="Medindo o ritmo" text={`O celular já mediu ${formatNumber(list.checked)} de ${songCount(total)}. Com umas 10 prontas, o treino já funciona.`}>{again}</Empty>
+    : <Empty icon="directions_run" title="Falta medir o ritmo" text="No celular, ligue Configurações > Medir o ritmo das músicas. Ele ouve cada uma uma vez e nada é enviado.">{again}</Empty>
+  const songs = songsById(list.songs), { slowest: a, fastest: b } = list
+  return <div class="workout">
+    <h1>Modo treino</h1>
+    <h2>Ritmo</h2>
+    <Chips label="Ritmo" options={Object.entries(PACES).map(([key, [name]]) => [key, name])} value={pace} onSelect={pace => loadWorkout({ pace })} />
+    <p class="soft">{PACES[pace][1]}</p>
+    <h2>Duração</h2>
+    <Chips label="Duração" options={[15, 30, 45, 60, 90].map(m => [m, `${m} min`])} value={time} onSelect={minutes => loadWorkout({ minutes })} />
+    <div class="buttons"><button type="button" class="button" disabled={!songs.length} onClick={() => playAll(songs, false)}><Icon name="play_arrow" size={22} />Começar</button><button type="button" class="button outline" onClick={() => loadWorkout()}><Icon name="refresh" size={20} />Trocar</button>{songs.length > 0 && <button type="button" class="button outline" onClick={saveAs(`Treino ${PACES[pace][0].toLowerCase()}`, songs)}><Icon name="playlist_add" size={20} />Salvar como playlist</button>}</div>
+    <p class="soft">{failed ? 'O celular não respondeu. Esta é a lista anterior.' : [length(songs), b > 0 && (a === b ? `${a} batidas por minuto` : `de ${a} a ${b} batidas por minuto`), measuring && `ainda medindo: ${formatNumber(list.checked)} de ${formatNumber(total)}`].filter(Boolean).join(' · ')}</p>
+    <SongList songs={songs} numbered />
+  </div>
+}
 function Genre() {
   const { key } = route.value, g = library.value.genres.find(x => x.name === key)
   return g ? <Detail kind="Gênero" title={genreName(g.name)} detail={length(g.songs)} cover={g.cover} icon="category" songs={g.songs} genre={g.name} /> : <Empty icon="category" title={genreName(key)} text={key ? 'Nenhuma música deste gênero.' : 'Todas as suas músicas têm gênero.'} />
@@ -175,7 +202,7 @@ function Language() {
 }
 function Playlist() {
   const p = library.value.playlists.find(x => x.id === route.value.id)
-  return p ? <Detail kind="Playlist" title={p.name} detail={p.songs.length ? length(p.songs) : songCount(0)} cover={p.cover} icon="queue_music" songs={p.songs} playlist={p} empty="Esta playlist está vazia. Clique com o botão direito em uma música para adicioná-la." /> : <Gone />
+  return p ? <Detail kind="Playlist" title={p.name} detail={p.songs.length ? length(p.songs) + offlineText(`p:${p.id}`, p.songs) : songCount(0)} cover={p.cover} icon="queue_music" songs={p.songs} playlist={p} empty="Esta playlist está vazia. Clique com o botão direito em uma música para adicioná-la." /> : <Gone />
 }
 
 // ---- Pesquisa -----------------------------------------------------------------------------------
@@ -409,7 +436,7 @@ function Goals() {
   </>
 }
 
-const PAGES = { home: Home, library: Library, album: Album, artist: Artist, genre: Genre, language: Language, playlist: Playlist, mix: Mix, similar: Similar, country: Country, search: Search, stats: Stats, year: Year, goals: Goals, settings: Settings }
+const PAGES = { home: Home, library: Library, album: Album, artist: Artist, genre: Genre, language: Language, playlist: Playlist, mix: Mix, similar: Similar, workout: Workout, country: Country, search: Search, stats: Stats, year: Year, goals: Goals, settings: Settings }
 
 export function Page() {
   const l = library.value, r = route.value

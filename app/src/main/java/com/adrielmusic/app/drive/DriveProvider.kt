@@ -27,6 +27,9 @@ val Song.isInDrive get() = uri.startsWith("content://$AUTHORITY/")
 /** Ler o arquivo agora baixaria a música: o que é feito sem ninguém pedir deixa para depois. */
 val Song.isAway get() = isInDrive && !DriveCache.has(uri)
 
+/** Toca aqui sem internet, mas só na versão compactada, ou nem isso. */
+val Song.lacksOriginal get() = isInDrive && (DriveCache.dir == null || runCatching { DriveCache.original(DriveCache.idOf(uri)) == null }.getOrDefault(true))
+
 val Song.driveId get() = if (isInDrive) DriveCache.idOf(uri) else null
 
 /** As músicas do Drive que também estão no celular. Saem as que há mais tempo não tocam. */

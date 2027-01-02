@@ -56,6 +56,8 @@ export class PhoneDouble {
         return json(this.library, 200, { ETag: etag })
       }
       case 'mixes': return json({ mixes: this.mixes ?? [] })
+      case 'workout': return json({ ready: true, songs: [], slowest: 0, fastest: 0, checked: this.library.songs.length, measuring: true, ...this.workout?.(searchParams.get('pace'), Number(searchParams.get('minutes'))) })
+      case 'offline': this.library.offline = this.library.offline.filter(i => i !== body.item).concat(body.on ? [body.item] : []); this.changed(); return json({})
       case 'verses': return json({ found: (this.verses ?? []).filter(v => v.verse.toLowerCase().includes(searchParams.get('q').toLowerCase())) })
       case 'world': return json(this.world)
       case 'country': {
@@ -69,6 +71,7 @@ export class PhoneDouble {
       case 'cover': return this.covers[id] ? (a.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': this.covers[id].length }), a.end(this.covers[id])) : json({}, 404)
       case 'song': {
         if (action === 'similar') return json({ songs: this.similar ?? [] })
+        if (action === 'more') return json({ songs: (this.more ?? []).filter(s => !body.songs.includes(s)) })
         if (this.slow?.[id]) await new Promise(done => setTimeout(done, this.slow[id]))
         const file = this.files[searchParams.has('voice') ? `${id}-${searchParams.get('voice')}` : id]
         if (!file) return json({}, 404)

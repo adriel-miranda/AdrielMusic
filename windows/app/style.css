@@ -490,3 +490,6 @@ button.panel:hover { background: var(--layer4); }
 .found-verses { margin: 0 -10px; }
 .found-verses .song-text { flex: 1; }
 .pick.countries { min-height: 300px; }
+.workout h2 { font-size: 18px; margin: 20px 0 10px; }
+.workout p { margin: 10px 0 0; }
+.workout .songs { margin-top: 14px; }

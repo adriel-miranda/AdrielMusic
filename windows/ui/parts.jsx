@@ -5,7 +5,7 @@ import { ICONS } from './icons.js'
 import { albumOf, artistOf, formatTime, GENRES, LANGUAGES, ROCK_STYLES, languageName, searchable, videoUrl, typedGenre, mainArtist, seedOf, songCount } from './library.js'
 import { AVATARS } from './listening.js'
 import { current, enqueue, playing, playNext, playSongs } from './player.js'
-import { addToPlaylist, coverUrl, createPlaylist, dialog, go, hasGenres, hasLanguages, hasNews, library, menu, playerColors, removeFromPlaylist, say, setFavorite, setGenre, setLanguage, settings } from './state.js'
+import { addToPlaylist, coverUrl, createPlaylist, dialog, go, hasGenres, hasLanguages, hasNews, library, menu, offlineItem, playerColors, removeFromPlaylist, say, setFavorite, setGenre, setLanguage, settings } from './state.js'
 
 export const Icon = ({ name, size = 24, class: c = '' }) =>
   <svg class={`icon ${c}`} width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" dangerouslySetInnerHTML={{ __html: ICONS[name] }} />
@@ -100,6 +100,7 @@ export function openSongMenu(event, song, playlist) {
     song.artist.trim() && { icon: 'person', label: 'Ir para o artista', run: () => goToArtist(song) },
     known && { icon: 'album', label: 'Ir para o álbum', run: () => goToAlbum(song) },
     hasNews.value && { icon: 'auto_awesome', label: 'Parecidas com esta', run: () => go('similar', { id: song.id }) },
+    offlineItem(`s:${song.id}`, `“${song.title}”`),
     hasGenres.value && { icon: 'category', label: song.genre ? `Gênero: ${song.genre}` : 'Escolher o gênero', run: () => { dialog.value = { kind: 'genre', songs: [song] } } },
     hasLanguages.value && { icon: 'language', label: song.language ? `Idioma: ${languageName(song.language)}` : 'Escolher o idioma', run: () => { dialog.value = { kind: 'language', songs: [song] } } },
     { icon: 'share', label: 'Compartilhar', run: () => { dialog.value = { kind: 'share', song } } },

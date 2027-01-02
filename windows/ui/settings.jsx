@@ -2,7 +2,7 @@ import { useSignal } from '@preact/signals'
 import { current } from './player.js'
 import { BANDS, MAX_DB, presetName, PRESETS, styleOf } from './sound.js'
 import { Chips, Icon, Wordmark, Window, closeDialog } from './parts.jsx'
-import { desktop, dialog, forgetPhone, phone, setting, settings, update, version } from './state.js'
+import { desktop, dialog, forgetPhone, hasWorkout, phone, setting, settings, update, version } from './state.js'
 
 const Toggle = ({ title, detail, on, onChange }) => <label class="setting"><span><span class="title">{title}</span><span class="soft">{detail}</span></span><input type="checkbox" role="switch" checked={on} onChange={e => onChange(e.currentTarget.checked)} /></label>
 const Choice = ({ title, ...rest }) => <div class="setting stacked"><span class="title">{title}</span><Chips label={title} {...rest} /></div>
@@ -24,6 +24,7 @@ export function Settings() {
     <Toggle title="Equalizador conforme a música" detail="Usa o estilo do gênero de cada música, como Rock para nu metal. Sem um estilo que combine, o som fica normal" on={s.equalizer && s.eqAuto} onChange={on => update(on ? { equalizer: true, eqAuto: true } : { eqAuto: false })} />
     <Choice title="Velocidade" options={[0.75, 1, 1.25, 1.5, 2].map(v => [v, `${String(v).replace('.', ',')}x`])} value={s.speed} onSelect={speed => update({ speed })} />
     <Choice title="Transição suave entre músicas" options={[0, 2, 4, 6, 8, 12].map(v => [v, v ? `${v} s` : 'Desligada'])} value={s.crossfade} onSelect={crossfade => update({ crossfade })} />
+    {hasWorkout.value && <Toggle title="Tocar sem parar" detail="Quando a fila acaba, continua com músicas parecidas da sua biblioteca" on={s.keepPlaying} onChange={keepPlaying => update({ keepPlaying })} />}
     <Toggle title="Volume equilibrado" detail="Abaixa as músicas gravadas muito altas, para todas tocarem parecido" on={setting('evenVolume')} onChange={evenVolume => update({ evenVolume })} />
     <Toggle title="Letra acompanhando a música" detail="Mostra os versos no player. O celular procura no LRCLIB pelo título e artista" on={s.liveLyrics} onChange={liveLyrics => update({ liveLyrics })} />
     <Toggle title="Continuar de onde parou" detail="Guarda a fila e a posição ao fechar o programa" on={s.rememberQueue} onChange={rememberQueue => update({ rememberQueue })} />

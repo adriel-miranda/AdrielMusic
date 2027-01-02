@@ -333,6 +333,9 @@ interface MusicDao {
     @Query("SELECT item FROM kept_offline")
     fun observeKept(): Flow<List<String>>
 
+    @Query("SELECT item FROM kept_offline")
+    suspend fun kept(): List<String>
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun keepOffline(item: KeptOffline)
 

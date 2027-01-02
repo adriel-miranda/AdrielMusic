@@ -115,7 +115,7 @@ import com.adrielmusic.app.ui.screens.StatsDetailScreen
 import com.adrielmusic.app.ui.screens.StatsScreen
 import com.adrielmusic.app.data.Mix
 import com.adrielmusic.app.data.KeptOffline
-import com.adrielmusic.app.drive.isAway
+import com.adrielmusic.app.drive.lacksOriginal
 import com.adrielmusic.app.ui.screens.WorkoutScreen
 import com.adrielmusic.app.data.Span
 import com.adrielmusic.app.data.comparable
@@ -206,7 +206,7 @@ fun AppRoot(
     }
     /** Só há o que manter offline quando as músicas podem sair do celular. */
     fun offlineMenu(item: String, name: String) = if (settings.driveAccount.isEmpty()) emptyList() else (item in keptItems).let { on -> listOf((if (on) "Não manter mais offline" else "Manter offline") to { vm.keepOffline(item, name, !on) }) }
-    fun offlineText(item: String, songs: List<Song>) = if (settings.driveAccount.isEmpty() || item !in keptItems) "" else songs.count { it.isAway }.let { away -> if (away == 0) "\nDisponível offline" else "\nOffline: ${songs.size - away} de ${songs.size}" }
+    fun offlineText(item: String, songs: List<Song>) = if (settings.driveAccount.isEmpty() || item !in keptItems) "" else songs.count { it.lacksOriginal }.let { away -> if (away == 0) "\nOffline, com a qualidade original" else "\nOriginais no celular: ${songs.size - away} de ${songs.size}" }
     val goals by vm.goals.collectAsStateWithLifecycle()
     val backupWork by vm.backupWork.collectAsStateWithLifecycle()
     val restored by vm.restored.collectAsStateWithLifecycle()

@@ -20,7 +20,9 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import com.adrielmusic.app.drive.DriveProblem
 import com.adrielmusic.app.drive.DriveSongs
+import com.adrielmusic.app.drive.Kept
 import com.adrielmusic.app.drive.Link
+import com.adrielmusic.app.drive.lacksOriginal
 import com.adrielmusic.app.drive.isAway
 import com.adrielmusic.app.drive.isInDrive
 import com.adrielmusic.app.drive.uri
@@ -282,6 +284,38 @@ class DriveTest {
         val plan = drive.planToFree()!!
         assertEquals(emptyList<Long>(), plan.songs.map { it.id })
         assertEquals(3, plan.kept)
+    }
+
+    @Test fun `a marcada que so estava no Drive volta na hora, com a original e nao a compactada`() = runBlocking {
+        settings = settings.copy(driveSmall = true, driveOnMobile = false); size = 150_000
+        val sea = add("Maré", 600_000, 30_000); val light = add("Farol", 600_000, 30_000)
+        val original = File(Uri.parse(sea.uri).path!!).readBytes()
+        assertEquals("ainda no celular", Kept.HERE, drive.keepNow(sea))
+        drive.chores()
+        drive.free(drive.planToFree()!!.songs)
+        DriveCache.trim(0)
+        assertFalse("toca sem internet...", now(sea).isAway)
+        assertTrue("...mas só na versão compactada", now(sea).lacksOriginal)
+        dao.keepOffline(KeptOffline(KeptOffline.song(sea.fileKey)))
+        link = Link.NONE
+        assertEquals(Kept.NO_INTERNET, drive.keepNow(now(sea)))
+        link = Link.METERED
+        assertEquals(Kept.WAITS_WIFI, drive.keepNow(now(sea)))
+        settings = settings.copy(driveOnMobile = true)
+        assertEquals("a pessoa liberou os dados móveis", Kept.DOWNLOADED, drive.keepNow(now(sea)))
+        assertFalse(now(sea).lacksOriginal)
+        assertArrayEquals(original, DriveCache.kept(id(sea)).readBytes())
+        // Nem o limite de espaço nem a falta de internet tiram a original.
+        DriveCache.trim(0)
+        link = Link.NONE
+        assertArrayEquals(original, drive.toPlay(id(sea)).readBytes())
+        link = Link.FREE
+        val before = downloads
+        assertEquals(Kept.HERE, drive.keepNow(now(sea)))
+        drive.chores()
+        assertEquals("não baixa de novo", before, downloads)
+        stored.remove(id(light))
+        assertEquals(Kept.GONE, drive.keepNow(now(light)))
     }
 
     @Test fun `versoes menores tocam sem internet e a original volta inteira`() = runBlocking {

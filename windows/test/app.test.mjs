@@ -317,7 +317,9 @@ test('com um celular mais antigo, o que ele não sabe responder não aparece', {
   await page.click('.song >> nth=0', { button: 'right' })
   assert.equal(await page.locator('.menu button:has-text("Parecidas")').count(), 0)
   await page.keyboard.press('Escape')
-  assert.ok(!phone.requests.some(r => /^\/(world|mixes|verses|artist|photo)/.test(r.url)))
+  await page.click('.nav:has-text("Início")')
+  assert.equal(await page.locator('.goals-card:has-text("Modo treino")').count(), 0)
+  assert.ok(!phone.requests.some(r => /^\/(workout|world|mixes|verses|artist|photo)/.test(r.url)))
 })
 
 test('mixes, parecidas e busca por trecho da letra', { skip }, async () => {
@@ -394,6 +396,75 @@ test('uma que está só no Google Drive espera o celular baixar', { skip }, asyn
   await until(async () => await level(500) > 0.04, 'não tocou', 16_000)
   assert.equal(await title(), 'B segunda')
   assert.equal(phone.requests.slice(before).filter(r => r.url === '/song/2').length, 1, 'pediu mais de uma vez')
+})
+
+test('modo treino: escolhe o ritmo e a duração, toca, troca e salva', { skip }, async () => {
+  let round = 0
+  phone.workout = (pace, minutes) => ({ songs: pace === 'STRONG' ? [6, 1] : round++ ? [3, 4] : [2, 3, 6], slowest: 84, fastest: 152, checked: 5 })
+  phone.library.news = 2; phone.changed(); await page.evaluate(() => window.desktop.ask('check'))
+  await page.click('.nav:has-text("Início")')
+  await page.click('.goals-card:has-text("Modo treino")')
+  const list = () => page.locator('.song .song-text .title').allTextContents()
+  await until(async () => (await list()).join() === 'B segunda,C cantada,F longa', 'a lista não veio')
+  await page.waitForSelector('.workout :text("de 84 a 152 batidas por minuto · ainda medindo: 5 de")')
+  await page.click('.workout button:has-text("Trocar")')
+  await until(async () => (await list()).join() === 'C cantada,D preparada', 'não trocou')
+  await page.click('.chip:text-is("Forte")'); await page.click('.chip:text-is("45 min")')
+  await until(() => phone.requests.some(r => r.url === '/workout?pace=STRONG&minutes=45'), 'não pediu 45 minutos')
+  await until(async () => (await list()).join() === 'F longa,A curta', 'não mudou o ritmo')
+  if (process.env.FOTOS) await page.screenshot({ path: `${process.env.FOTOS}/treino.png` })
+  await page.click('.workout button:has-text("Começar")')
+  await until(async () => await title() === 'F longa', 'não tocou')
+  // Voltar à página não sorteia outra lista.
+  const asked = phone.requests.filter(r => r.url.startsWith('/workout')).length
+  await songs(); await page.click('[aria-label="Voltar"]'); await page.waitForSelector('.workout')
+  assert.deepEqual(await list(), ['F longa', 'A curta'])
+  assert.equal(phone.requests.filter(r => r.url.startsWith('/workout')).length, asked)
+  await page.click('.workout button:has-text("Salvar como playlist")')
+  await until(() => phone.library.playlists.some(p => p.name === 'Treino forte' && p.songs.join() === '6,1'), 'treino não virou playlist')
+  phone.workout = () => ({ ready: false, checked: 3 })
+  await page.click('[aria-label="Voltar"]'); await page.click('.chip:text-is("Leve")')
+  await page.waitForSelector('.empty:has-text("Medindo o ritmo")')
+})
+
+test('tocar sem parar: na última da fila, entram outras; desligado, a fila acaba', { skip }, async () => {
+  phone.more = [6, 2, 3]
+  const queued = () => phone.posts.filter(p => p.path.endsWith('/more')).length
+  await page.click('.top [aria-label="Configurações"]'); await page.click('.setting:has-text("Tocar sem parar") input')
+  phone.library.playlists = [{ id: 7, name: 'Uma só', cover: null, songs: [2] }]; phone.changed(); await page.evaluate(() => window.desktop.ask('check'))
+  const before = queued(), start = async () => { await page.click('.nav:has-text("Biblioteca")'); await page.click('.chip:text-is("Playlists")'); await page.click('.card-main:has-text("Uma só")'); await page.click('.buttons button:text-is("Tocar")') }
+  await start(); await until(async () => await title() === 'B segunda', 'não tocou'); await wait(7_500)
+  assert.equal(queued(), before, 'desligado, não pergunta')
+  assert.equal(await title(), 'B segunda')
+  await page.click('.top [aria-label="Configurações"]'); await page.click('.setting:has-text("Tocar sem parar") input')
+  await start()
+  await until(async () => await title() === 'F longa', 'a fila acabou', 12_000)
+  await until(async () => await level(400) > 0.04, 'sem som')
+  assert.deepEqual(phone.posts.filter(p => p.path.endsWith('/more')).map(p => [p.path, p.body.songs]), [['/song/2/more', [2]]])
+})
+
+test('manter offline: só com o Google Drive ligado no celular', { skip }, async () => {
+  await songs()
+  const item = async () => { await page.click('.song:has-text("A curta")', { button: 'right' }); return page.locator('.menu button:has-text("offline")') }
+  assert.equal(await (await item()).count(), 0)
+  await page.keyboard.press('Escape')
+  phone.library.offline = []; phone.changed(); await page.evaluate(() => window.desktop.ask('check'))
+  await until(async () => { const n = await (await item()).count(); if (!n) await page.keyboard.press('Escape'); return n === 1 }, 'a opção não apareceu')
+  if (process.env.FOTOS) await page.screenshot({ path: `${process.env.FOTOS}/menu.png` })
+  await page.click('.menu button:has-text("Manter offline no celular")')
+  await until(() => phone.library.offline.join() === 's:1', 'a música não foi marcada')
+  await page.click('.chip:text-is("Playlists")'); await page.click('.card-main:has-text("Uma só")')
+  await page.click('.buttons [aria-label="Mais opções"]'); await page.click('.menu button:has-text("Manter offline no celular")')
+  await until(() => phone.library.offline.includes('p:7'), 'a playlist não foi marcada')
+  await page.waitForSelector('.detail :text("Originais no celular: 0 de 1")')
+  // A original chegou; antes dela, só a compactada.
+  Object.assign(phone.library.songs.find(s => s.id === 2), { away: false, small: true }); phone.changed(); await page.evaluate(() => window.desktop.ask('check'))
+  await until(async () => await page.locator('.song:has-text("No Google Drive")').count() === 0, 'continuou como só no Drive')
+  await page.waitForSelector('.detail :text("Originais no celular: 0 de 1")')
+  phone.library.songs.find(s => s.id === 2).small = false; phone.changed(); await page.evaluate(() => window.desktop.ask('check'))
+  await page.waitForSelector('.detail :text("Offline no celular")')
+  await page.click('.buttons [aria-label="Mais opções"]'); await page.click('.menu button:has-text("Não manter mais offline no celular")')
+  await until(() => phone.library.offline.join() === 's:1', 'a playlist continuou marcada')
 })
 
 test('nenhum erro na tela', { skip }, () => assert.deepEqual(problems, []))

@@ -9,7 +9,7 @@ export const desktop = window.desktop
 // ---- Ajustes ------------------------------------------------------------------------------------
 const DEFAULTS = {
   theme: null, accent: null, effects: true, sort: 'TITLE', volume: 0.8, muted: false, speed: 1, crossfade: 0, evenVolume: null,
-  equalizer: true, eqAuto: true, eqGains: [0, 0, 0, 0, 0], liveLyrics: true, translate: false, rememberQueue: true, karaokeVoice: 'OFF',
+  equalizer: true, eqAuto: true, eqGains: [0, 0, 0, 0, 0], liveLyrics: true, translate: false, rememberQueue: true, karaokeVoice: 'OFF', keepPlaying: true,
 }
 export const settings = signal(DEFAULTS)
 export function update(change) {
@@ -38,6 +38,11 @@ export const hasLanguages = computed(() => library.value.languages.length > 0)
 /** E os mixes, países e biografias: a partir da 2.22.0. */
 export const hasNews = computed(() => data.value?.news >= 1)
 
+/** E o modo treino e o tocar sem parar: a partir da 2.25.0. */
+export const hasWorkout = computed(() => data.value?.news >= 2)
+/** O que está marcado para ficar offline no celular: "favoritas", "p:3" (playlist) e "s:12" (música). Nulo sem o Google Drive ligado nele. */
+export const offline = computed(() => Array.isArray(data.value?.offline) ? new Set(data.value.offline) : null)
+
 /** Muda aqui na hora e manda ao celular; se ele recusar, volta ao que era. */
 async function change(edit, path, body, failed) {
   const before = data.value
@@ -52,6 +57,12 @@ const editSong = (id, fields) => d => ({ ...d, songs: d.songs.map(s => s.id === 
 const editPlaylist = (id, edit) => d => ({ ...d, playlists: d.playlists.map(p => p.id === id ? { ...p, songs: edit(p.songs) } : p) })
 
 export const setFavorite = (song, on) => change(editSong(song.id, { favorite: on ? Date.now() : 0 }), `/favorite/${song.id}`, { on }, 'Não foi possível mudar a favorita.')
+export async function keepOffline(item, name, on) {
+  const mark = d => ({ ...d, offline: on ? [...d.offline, item] : d.offline.filter(i => i !== item) })
+  if (await change(mark, '/offline', { item, on }, 'Não foi possível mudar isso no celular.')) say(on ? `${name} fica no celular, com a qualidade original. O que já saiu dele volta do Google Drive.` : `${name} não fica mais guardada de propósito no celular.`)
+}
+/** O item do menu, só quando o celular usa o Google Drive. */
+export const offlineItem = (item, name) => offline.value && (on => ({ icon: on ? 'offline_pin' : 'download_for_offline', label: on ? 'Não manter mais offline no celular' : 'Manter offline no celular', run: () => keepOffline(item, name, !on) }))(offline.value.has(item))
 export async function setGenre(songs, genre) {
   const ids = new Set(songs.map(s => s.id)), one = songs.length === 1 && `“${songs[0].title}”`
   const mark = ids => d => ({ ...d, songs: d.songs.map(s => ids.has(s.id) ? { ...s, genre } : s) })

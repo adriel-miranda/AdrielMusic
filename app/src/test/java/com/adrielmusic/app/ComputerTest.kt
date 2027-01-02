@@ -8,6 +8,9 @@ import com.adrielmusic.app.data.BandMember
 import com.adrielmusic.app.data.ArtistOrigin
 import com.adrielmusic.app.data.Listen
 import com.adrielmusic.app.data.Lyrics
+import com.adrielmusic.app.data.KeptOffline
+import com.adrielmusic.app.data.SongRhythmInfo
+import com.adrielmusic.app.data.Playlist
 import com.adrielmusic.app.data.Song
 import com.adrielmusic.app.pc.ComputerApi
 import com.adrielmusic.app.pc.Computers
@@ -74,7 +77,7 @@ class ComputerTest {
         val hello = ask("/hello")
         assertEquals("AdrielMusic", hello.json.getString("app"))
         assertFalse(hello.json.getBoolean("pairing"))
-        for (path in listOf("/library", "/song/1", "/listens", "/cover/artwork-a.jpg", "/lyrics/1", "/world", "/mixes", "/artist?name=Banda", "/nada")) assertEquals(path, 401, ask(path).status)
+        for (path in listOf("/library", "/song/1", "/listens", "/cover/artwork-a.jpg", "/lyrics/1", "/world", "/mixes", "/workout?pace=LIGHT&minutes=15", "/artist?name=Banda", "/nada")) assertEquals(path, 401, ask(path).status)
         key = "inventada"
         assertEquals(401, ask("/library").status)
         assertEquals(0, uses)
@@ -137,13 +140,48 @@ class ComputerTest {
         assertEquals(song.id, history.getJSONArray("songs").getJSONObject(0).getLong("id")); assertTrue(history.getJSONArray("songs").getJSONObject(1).isNull("id"))
     }
 
+    @Test fun `monta o treino, continua a fila e marca o que fica offline`() = runBlocking {
+        connect()
+        val dao = app.repository.dao
+        val songs = List(12) { addSong("Som $it", ByteArray(10)) }
+        fun numbers(answer: Answer) = answer.json.getJSONArray("songs").let { a -> List(a.length()) { a.getLong(it) } }
+        assertFalse("nada medido ainda", ask("/workout?pace=LIGHT&minutes=15").json.getBoolean("ready"))
+        songs.forEachIndexed { i, s -> dao.saveRhythm(SongRhythmInfo(s.fileKey, 80 + i * 10, 0.05f + i * 0.02f)) }
+        val calm = ask("/workout?pace=LIGHT&minutes=15")
+        assertTrue(calm.json.getBoolean("ready"))
+        assertEquals(12, calm.json.getInt("checked"))
+        assertEquals(5, numbers(calm).size)
+        val beats = songs.withIndex().filter { it.value.id in numbers(calm) }.map { 80 + it.index * 10 }
+        assertEquals(beats.min(), calm.json.getInt("slowest"))
+        assertEquals(beats.max(), calm.json.getInt("fastest"))
+        assertEquals(400, ask("/workout?pace=VOANDO&minutes=15").status)
+
+        val queue = songs.take(9).map { it.id }
+        assertEquals("só as que não estavam na fila", songs.drop(9).map { it.id }.toSet(), numbers(ask("/song/${queue.last()}/more", JSONObject().put("songs", org.json.JSONArray(queue)))).toSet())
+        assertEquals(404, ask("/song/999/more", JSONObject()).status)
+
+        // Sem o Google Drive ligado, não há o que marcar.
+        assertTrue(ask("/library").json.isNull("offline"))
+        fun mark(item: String, on: Boolean) = ask("/offline", JSONObject().put("item", item).put("on", on)).status
+        assertEquals(409, mark("favoritas", true))
+        app.settings.update { it.copy(driveAccount = "teste") }
+        val list = dao.insertPlaylist(Playlist(name = "Viagem", createdAt = 1))
+        listOf("favoritas", "p:$list", "s:${songs[3].id}").forEach { assertEquals(it, 200, mark(it, true)) }
+        fun marked() = ask("/library").json.getJSONArray("offline").let { a -> List(a.length()) { a.getString(it) } }.toSet()
+        assertEquals(setOf("favoritas", "p:$list", "s:${songs[3].id}"), marked())
+        assertTrue(KeptOffline.song(songs[3].fileKey) in dao.kept())
+        assertEquals(200, mark("p:$list", false))
+        assertEquals(setOf("favoritas", "s:${songs[3].id}"), marked())
+        listOf("p:999", "s:999", "outra", "").forEach { assertEquals(it, 404, mark(it, true)) }
+    }
+
     @Test fun `manda mixes, parecidas, versos e o mapa`() = runBlocking {
         connect()
         val dao = app.repository.dao
         val songs = List(6) { addSong("Som $it", ByteArray(10)) }
         songs.forEach { dao.pickGenre(listOf(it.id), "Rock") }
         dao.saveLyrics(Lyrics(songs[2].fileKey, "O mar me leva\npara longe daqui", ""))
-        assertEquals(1, ask("/library").json.getInt("news"))
+        assertEquals(2, ask("/library").json.getInt("news"))
         val mix = ask("/mixes").json.getJSONArray("mixes").let { a -> List(a.length()) { a.getJSONObject(it) } }.first { it.getString("id") == "genero:Rock" }
         assertEquals("Mix rock", mix.getString("name"))
         assertEquals(6, mix.getJSONArray("songs").length())

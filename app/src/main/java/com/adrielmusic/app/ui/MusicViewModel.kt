@@ -42,7 +42,9 @@ import com.adrielmusic.app.data.similarTo
 import com.adrielmusic.app.drive.DriveException
 import com.adrielmusic.app.drive.DriveProblem
 import com.adrielmusic.app.drive.FreePlan
+import com.adrielmusic.app.drive.Kept
 import com.adrielmusic.app.drive.isAway
+import com.adrielmusic.app.drive.lacksOriginal
 import com.adrielmusic.app.drive.DriveCache
 import com.adrielmusic.app.drive.mayErase
 import com.adrielmusic.app.drive.DriveJob
@@ -615,7 +617,25 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun keepOffline(item: String, name: String, on: Boolean) {
         viewModelScope.launch {
             if (on) repository.dao.keepOffline(KeptOffline(item)) else repository.dao.stopKeeping(item)
-            say(if (on) "$name fica no celular. O que faltar baixa no Wi-Fi." else "$name não fica mais guardada de propósito.")
+            say(if (on) "$name fica no celular, com a qualidade original. O que faltar baixa no Wi-Fi." else "$name não fica mais guardada de propósito.")
+        }
+    }
+
+    /** A que só está no Drive volta para o celular na hora, com a qualidade original. */
+    fun keepOffline(song: Song, on: Boolean) {
+        val name = "“${song.title}”"
+        if (!on) return keepOffline(KeptOffline.song(song.fileKey), name, false)
+        app.scope.launch {
+            repository.dao.keepOffline(KeptOffline(KeptOffline.song(song.fileKey)))
+            if (song.lacksOriginal) say("Baixando a original de $name do Google Drive…")
+            say(when (drive.keepNow(song)) {
+                Kept.HERE -> "$name já está no celular, com a qualidade original, e agora fica nele."
+                Kept.DOWNLOADED -> "$name voltou para o celular, com a qualidade original."
+                Kept.WAITS_WIFI -> "$name ficou marcada. A original baixa sozinha quando houver Wi-Fi."
+                Kept.NO_INTERNET -> "$name ficou marcada. Não consegui baixar agora: a original vem quando houver Wi-Fi."
+                Kept.NO_SPACE -> "Não há espaço no celular para a original de $name. Libere espaço e ela baixa no Wi-Fi."
+                Kept.GONE -> "O arquivo de $name não está mais no Google Drive."
+            })
         }
     }
 

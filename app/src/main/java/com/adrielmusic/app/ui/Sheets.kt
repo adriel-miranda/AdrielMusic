@@ -83,6 +83,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
 import com.adrielmusic.app.data.GenreHint
+import com.adrielmusic.app.drive.lacksOriginal
 import com.adrielmusic.app.data.KeptOffline
 import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.material.icons.rounded.OfflinePin
@@ -162,7 +163,11 @@ fun SongMenu(
             val kept = item in keptItems
             SheetAction(
                 if (kept) Icons.Rounded.OfflinePin else Icons.Rounded.DownloadForOffline, if (kept) "Não manter mais offline" else "Manter offline",
-                if (kept) null else "Fica sempre no celular, com a qualidade original", onClick = action { vm.keepOffline(item, "“${song.title}”", !kept) },
+                when {
+                    kept -> if (song.lacksOriginal) "A original ainda vai baixar no Wi-Fi" else "No celular, com a qualidade original"
+                    song.lacksOriginal -> "Baixa de novo do Google Drive, com a qualidade original"
+                    else -> "Fica sempre no celular, com a qualidade original"
+                }, onClick = action { vm.keepOffline(song, !kept) },
             )
         }
         SheetAction(

@@ -3,7 +3,7 @@
 Reprodutor de músicas para Android que toca os arquivos do celular, sem internet.</p>
 
 <p align="center">
-<a href="https://github.com/adriel-miranda/AdrielMusic/raw/downloads/AdrielMusic-Windows-1.4.0.exe"><img src="docs/baixar-windows.svg" width="300" alt="Baixar para Windows"></a>
+<a href="https://github.com/adriel-miranda/AdrielMusic/raw/downloads/AdrielMusic-Windows-1.5.0.exe"><img src="docs/baixar-windows.svg" width="300" alt="Baixar para Windows"></a>
 <br><sub>Windows 10 ou 11, 98 MB. Precisa do AdrielMusic no celular, no mesmo Wi-Fi. <a href="#ouvir-no-computador">Como conectar</a></sub>
 </p>
 
@@ -41,7 +41,7 @@ Reprodutor de músicas para Android que toca os arquivos do celular, sem interne
 
 As músicas continuam no celular; o computador as toca pelo Wi-Fi, sem passar pela internet.
 
-1. No Windows, [baixe o instalador](https://github.com/adriel-miranda/AdrielMusic/raw/downloads/AdrielMusic-Windows-1.4.0.exe) e abra. Quem preferir pode gerar o seu (veja **Programa para Windows**). Ele não tem assinatura digital paga, então o Windows pode mostrar "O Windows protegeu o computador": clique em **Mais informações > Executar assim mesmo**.
+1. No Windows, [baixe o instalador](https://github.com/adriel-miranda/AdrielMusic/raw/downloads/AdrielMusic-Windows-1.5.0.exe) e abra. Quem preferir pode gerar o seu (veja **Programa para Windows**). Ele não tem assinatura digital paga, então o Windows pode mostrar "O Windows protegeu o computador": clique em **Mais informações > Executar assim mesmo**.
 2. No celular, abra **Configurações > Ouvir no computador** e ligue a função.
 3. Com os dois no mesmo Wi-Fi, o programa encontra o celular sozinho. Digite nele o código de seis números que aparece no celular. É só na primeira vez.
 
@@ -49,7 +49,7 @@ O programa tem biblioteca, playlists, favoritas, pesquisa, fila, letra com tradu
 
 O equalizador do computador também tem o **Automático**, com as mesmas regras do celular (`windows/ui/genres.js`), e os idiomas que a IA do celular descobre aparecem lá sozinhos. Em **Compartilhar**, no menu de cada música e no player, o programa cria o cartão da música no formato dos Stories: a capa em movimento ou um vídeo da pessoa viram MP4 (com o [Mediabunny](https://github.com/Vanilagy/mediabunny), licença MPL 2.0), e os outros fundos, imagem, para salvar ou copiar. A foto do artista e os cartões da letra e das mais ouvidas ficam só no celular.
 
-Com o app 2.22.0 ou mais novo no celular, o computador mostra também os mixes de **Feitas para você**, as **Parecidas com esta**, a pesquisa por um trecho da letra e, em **Biblioteca > Países**, o mapa-múndi dos artistas: a roda do mouse ou dois cliques aproximam, arrastar move. A página do artista ganha foto, biografia, país e integrantes. Quem calcula e pesquisa é o celular; o computador só mostra. As músicas que estão no Google Drive tocam também: o celular baixa e repassa. As bandeiras são do [country-flag-icons](https://gitlab.com/catamphetamine/country-flag-icons), licença MIT.
+Com o app 2.22.0 ou mais novo no celular, o computador mostra também os mixes de **Feitas para você**, as **Parecidas com esta**, a pesquisa por um trecho da letra e, em **Biblioteca > Países**, o mapa-múndi dos artistas: a roda do mouse ou dois cliques aproximam, arrastar move. A página do artista ganha foto, biografia, país e integrantes. Quem calcula e pesquisa é o celular; o computador só mostra. As músicas que estão no Google Drive tocam também: o celular baixa e repassa. Com o app 2.25.0 ou mais novo, entram também o **Modo treino**, no Início, e o **Tocar sem parar**, nas Configurações: o celular escolhe as músicas com as mesmas regras de lá. Com o Google Drive ligado no celular, **Manter offline no celular** aparece no menu das músicas, das playlists e nas favoritas. As bandeiras são do [country-flag-icons](https://gitlab.com/catamphetamine/country-flag-icons), licença MIT.
 
 - **No celular** (`pc/`): um servidor HTTP próprio, desligado por padrão, que só atende endereços da rede local. O código vale enquanto a tela está aberta e é bloqueado depois de cinco erros. Cada computador recebe uma chave, e o celular guarda só o SHA-256 dela. A conversa entre os dois não é criptografada: em Wi-Fi público, deixe a função desligada.
 - **No computador** (`windows/`): só ficam os ajustes, a lista de músicas, as capas e a chave, cifrada pelo Windows. As músicas não são copiadas, então o celular precisa estar ligado e na mesma rede.
@@ -197,7 +197,7 @@ O app aparece na tela do carro com quatro abas (Para você, Playlists, Artistas 
 
 Em **Configurações > Músicas no Google Drive** (`drive/`), as músicas vão para uma pasta do Drive da pessoa, só no Wi-Fi. **Liberar espaço no celular** confere no Drive que cada uma está lá e só então tira do celular, com a confirmação do Android. Ao tocar, o app baixa a música inteira, adianta a próxima e guarda as últimas até o limite escolhido. **Trazer todas de volta** desfaz tudo. Com a cópia de segurança, elas se completam: em um celular novo, restaurar a cópia e entrar na mesma conta do Drive traz playlists, favoritos e músicas, uma de cada.
 
-Para ouvir sem internet há dois caminhos. **Versões menores para ouvir offline** guarda no celular uma cópia AAC de 96 kbps de cada música que está no Drive (`playback/SongShrinker.kt`), cerca de 2,5 MB cada. Ao tocar, a original do Drive tem preferência; a menor entra sem internet, nos dados móveis quando a pessoa não os liberou ou quando a original demora mais de 8 segundos (`playback/DriveSource.kt`). Com ela ligada, **Liberar espaço** só tira do celular as que já têm a cópia, e **Trazer todas de volta** sempre baixa as originais. **Manter offline**, no menu de cada música, das playlists e das favoritas, baixa o arquivo original no Wi-Fi e o guarda fora do limite de espaço; o que entra na playlist depois entra também.
+Para ouvir sem internet há dois caminhos. **Versões menores para ouvir offline** guarda no celular uma cópia AAC de 96 kbps de cada música que está no Drive (`playback/SongShrinker.kt`), cerca de 2,5 MB cada. Ao tocar, a original do Drive tem preferência; a menor entra sem internet, nos dados móveis quando a pessoa não os liberou ou quando a original demora mais de 8 segundos (`playback/DriveSource.kt`). Com ela ligada, **Liberar espaço** só tira do celular as que já têm a cópia, e **Trazer todas de volta** sempre baixa as originais. **Manter offline**, no menu de cada música, das playlists e das favoritas, baixa o arquivo original e o guarda fora do limite de espaço, mesmo que ele já tenha sido apagado do celular. A música marcada sozinha baixa na hora, também nos dados móveis se você os liberou para o Drive; playlists e favoritas baixam no Wi-Fi, e o que entra nelas depois vem junto.
 
 **Cuidar das músicas sozinho** junta tudo: a música nova do celular entra na biblioteca, vai para o Drive, ganha a versão menor e só então a original sai. Para apagar das pastas do celular sem perguntar, o Android pede a permissão especial **Gerenciar mídia** (Android 12 ou mais novo), que a pessoa liga se quiser; isso só acontece com o app aberto.
 

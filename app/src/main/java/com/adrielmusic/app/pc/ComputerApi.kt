@@ -1,47 +1,56 @@
 package com.adrielmusic.app.pc
 
-import java.util.concurrent.ConcurrentHashMap
-import com.adrielmusic.app.drive.driveId
-import com.adrielmusic.app.drive.DriveCache
-import android.os.SystemClock
 import android.content.res.AssetFileDescriptor
+import android.os.SystemClock
 import android.webkit.MimeTypeMap
 import androidx.core.net.toUri
 import com.adrielmusic.app.AdrielMusicApp
 import com.adrielmusic.app.BuildConfig
 import com.adrielmusic.app.data.ArtistOrigin
+import com.adrielmusic.app.data.KeptOffline
+import com.adrielmusic.app.data.Listen
+import com.adrielmusic.app.data.Lyrics
 import com.adrielmusic.app.data.LyricsIndex
+import com.adrielmusic.app.data.Pace
 import com.adrielmusic.app.data.PlacedArtist
+import com.adrielmusic.app.data.Playlist
+import com.adrielmusic.app.data.Rhythm
+import com.adrielmusic.app.data.Song
+import com.adrielmusic.app.data.WORKOUT_MIN
 import com.adrielmusic.app.data.artistClues
 import com.adrielmusic.app.data.comparable
-import com.adrielmusic.app.data.mixes
-import com.adrielmusic.app.data.similarTo
-import com.adrielmusic.app.data.songsWithArtist
-import com.adrielmusic.app.data.worldArtists
-import com.adrielmusic.app.drive.isAway
-import com.adrielmusic.app.online.onlyFacts
-import com.adrielmusic.app.ui.aboutWhom
-import com.adrielmusic.app.data.Listen
-import com.adrielmusic.app.data.Playlist
+import com.adrielmusic.app.data.continuation
 import com.adrielmusic.app.data.languageTag
+import com.adrielmusic.app.data.mixes
 import com.adrielmusic.app.data.pickGenre
 import com.adrielmusic.app.data.pickLanguage
+import com.adrielmusic.app.data.readyForWorkout
+import com.adrielmusic.app.data.similarTo
+import com.adrielmusic.app.data.songsWithArtist
 import com.adrielmusic.app.data.typedGenre
-import com.adrielmusic.app.data.Song
-import com.adrielmusic.app.data.Lyrics
+import com.adrielmusic.app.data.workout
+import com.adrielmusic.app.data.worldArtists
+import com.adrielmusic.app.drive.DriveCache
+import com.adrielmusic.app.drive.driveId
+import com.adrielmusic.app.drive.isAway
+import com.adrielmusic.app.drive.lacksOriginal
 import com.adrielmusic.app.online.LyricsTranslation
 import com.adrielmusic.app.online.isOldTranslation
+import com.adrielmusic.app.online.onlyFacts
 import com.adrielmusic.app.online.unpackVerses
 import com.adrielmusic.app.playback.Loudness
 import com.adrielmusic.app.playback.VoiceMode
+import com.adrielmusic.app.ui.aboutWhom
+import java.io.File
+import java.io.FileInputStream
+import java.io.InputStream
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
-import java.io.FileInputStream
-import java.io.InputStream
 
 /** Responde aos pedidos do programa do computador. Só os computadores autorizados passam de [hello] e [pair]. */
 class ComputerApi(private val app: AdrielMusicApp, private val onUse: () -> Unit = {}) {
@@ -84,6 +93,9 @@ class ComputerApi(private val app: AdrielMusicApp, private val onUse: () -> Unit
             "GET song", "HEAD song" -> withSong(id) { audio(it, request.query["voice"]) }
             "GET song/similar" -> withSong(id) { song -> json(JSONObject().put("songs", ids(similarTo(song, here(), dao.allListens())))) }
             "GET mixes" -> json(JSONObject().put("mixes", array(mixes(here(), dao.allListens())) { JSONObject().put("id", it.id).put("name", it.name).put("detail", it.detail).put("songs", ids(it.songs)) }))
+            "GET workout" -> workoutSongs(request.query["pace"].orEmpty(), request.query["minutes"]?.toIntOrNull() ?: 30)
+            "POST song/more" -> withSong(id) { song -> json(JSONObject().put("songs", ids(continuation(song, body.ids(), playable(), dao.allListens())))) }
+            "POST offline" -> keepOffline(body.optString("item"), body.optBoolean("on"))
             "GET verses" -> verses(request.query["q"].orEmpty())
             "GET world" -> world()
             "GET artist" -> artist(request.query["name"].orEmpty())
@@ -116,13 +128,13 @@ class ComputerApi(private val app: AdrielMusicApp, private val onUse: () -> Unit
         val missing = app.repository.missing.value
         val settings = app.settings.settings.value
         // [news] diz ao computador o que este celular sabe responder.
-        return JSONObject().put("news", 1)
+        return JSONObject().put("news", 2).put("offline", if (settings.driveAccount.isEmpty()) JSONObject.NULL else kept())
             .put("songs", array(dao.allSongs()) {
                 JSONObject().put("id", it.id).put("key", app.karaoke.name(it.fileKey)).put("title", it.title).put("artist", it.artist)
                     .put("album", it.album).put("genre", it.genre).put("language", it.language).put("albumArtist", it.albumArtist).put("track", it.trackNumber).put("duration", it.durationMs)
                     .put("trimStart", it.trimStartMs).put("trimEnd", it.trimEndMs).put("cover", coverName(it.artworkPath))
                     .put("added", it.addedAt).put("played", it.lastPlayedAt).put("favorite", it.favoritedAt)
-                    .put("loud", loud[it.fileKey]?.toDouble() ?: JSONObject.NULL).put("karaoke", app.karaoke.isReady(it)).put("missing", it.id in missing).put("away", it.isAway)
+                    .put("loud", loud[it.fileKey]?.toDouble() ?: JSONObject.NULL).put("karaoke", app.karaoke.isReady(it)).put("missing", it.id in missing).put("away", it.isAway).put("small", it.lacksOriginal)
             })
             .put("playlists", array(dao.allPlaylists()) {
                 JSONObject().put("id", it.id).put("name", it.name).put("cover", coverName(it.coverPath)).put("songs", JSONArray(dao.playlistSongIds(it.id)))
@@ -132,6 +144,43 @@ class ComputerApi(private val app: AdrielMusicApp, private val onUse: () -> Unit
 
     /** As que podem tocar agora. */
     private suspend fun here() = app.repository.missing.value.let { gone -> dao.allSongs().filter { it.id !in gone } }
+
+    /** As que podem tocar agora, contando as que só estão no Google Drive. */
+    private suspend fun playable() = here().filter(app.drive::canPlayNow)
+
+    private suspend fun workoutSongs(pace: String, minutes: Int): HttpResponse {
+        val wanted = Pace.entries.firstOrNull { it.name == pace } ?: return error(400, "ritmo")
+        val rhythms = dao.rhythms().associate { it.fileKey to Rhythm(it.bpm, it.energy) }
+        val songs = playable()
+        val chosen = workout(songs, rhythms, wanted, minutes.coerceIn(5, 240), dao.allListens().groupingBy { it.fileKey }.eachCount())
+        val beats = chosen.mapNotNull { rhythms[it.fileKey]?.bpm?.takeIf { bpm -> bpm > 0 } }
+        return json(
+            JSONObject().put("songs", ids(chosen)).put("slowest", beats.minOrNull() ?: 0).put("fastest", beats.maxOrNull() ?: 0).put("ready", readyForWorkout(songs, rhythms) >= WORKOUT_MIN)
+                .put("checked", dao.allSongs().count { it.fileKey in rhythms }).put("measuring", app.settings.settings.value.findRhythm),
+        )
+    }
+
+    /** O que está marcado para ficar offline. O computador conhece as músicas pelo número: "s:12". */
+    private suspend fun kept(): JSONArray {
+        val items = dao.kept().toSet()
+        return JSONArray(items.filter { !it.startsWith(KeptOffline.song("")) } + dao.allSongs().filter { KeptOffline.song(it.fileKey) in items }.map { "s:${it.id}" })
+    }
+
+    private suspend fun keepOffline(item: String, on: Boolean): HttpResponse {
+        if (app.settings.settings.value.driveAccount.isEmpty()) return error(409, "drive")
+        val id = item.substringAfter(':', "").toLongOrNull()
+        val known = when {
+            item == KeptOffline.FAVORITES -> item
+            item.startsWith("s:") -> dao.allSongs().firstOrNull { it.id == id }?.let { KeptOffline.song(it.fileKey) }
+            item.startsWith("p:") -> dao.allPlaylists().firstOrNull { it.id == id }?.let { KeptOffline.playlist(it.id) }
+            else -> null
+        } ?: return error(404, "item")
+        if (on) dao.keepOffline(KeptOffline(known)) else dao.stopKeeping(known)
+        // Com o app fechado, ninguém mais repararia na mudança.
+        val song = if (on && item.startsWith("s:")) dao.allSongs().firstOrNull { it.id == id } else null
+        app.scope.launch { song?.let { app.drive.keepNow(it) }; app.drive.chores() }
+        return ok()
+    }
 
     private fun ids(songs: List<Song>) = JSONArray(songs.map { it.id })
 
