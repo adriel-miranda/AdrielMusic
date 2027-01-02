@@ -62,8 +62,13 @@ class DriveSongs(
         _state.value = _state.value.copy(work = null)
     }
 
-    /** A conta que entrou agora; nula se o Google recusou. */
-    suspend fun connected(): String? = guarded { api.about().also { _state.value = _state.value.copy(freeBytes = it.freeBytes) }.email }
+    /** A conta que entrou agora; nula se o Google recusou ou se não é a [only], quando há uma certa. */
+    suspend fun connected(only: String = ""): String? = guarded {
+        api.about().also {
+            if (only.isNotEmpty() && !it.email.equals(only, ignoreCase = true)) throw DriveException(DriveProblem.WRONG_ACCOUNT)
+            _state.value = _state.value.copy(freeBytes = it.freeBytes)
+        }.email
+    }
 
     /**
      * Confere o que há no Drive: religa as músicas que sumiram do celular e traz para a lista as que só estão lá, como em um

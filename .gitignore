@@ -5,6 +5,7 @@ windows/node_modules/
 windows/dist/
 windows/app/ui.js
 windows/app/voice-worklet.js
+windows/app/bandeiras/
 .idea/
 .kotlin/
 local.properties

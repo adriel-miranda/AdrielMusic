@@ -35,6 +35,9 @@ export const hasGenres = computed(() => library.value.genres.length > 0)
 /** E os idiomas: a partir da 2.10.0. */
 export const hasLanguages = computed(() => library.value.languages.length > 0)
 
+/** E os mixes, países e biografias: a partir da 2.22.0. */
+export const hasNews = computed(() => data.value?.news >= 1)
+
 /** Muda aqui na hora e manda ao celular; se ele recusar, volta ao que era. */
 async function change(edit, path, body, failed) {
   const before = data.value

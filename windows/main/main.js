@@ -130,7 +130,9 @@ async function run() {
   for (const event of ['focus', 'blur', 'show', 'hide', 'minimize', 'restore']) window.on(event, active)
   window.on('close', () => store.set('window', { ...window.getNormalBounds(), maximized: window.isMaximized() }))
   window.on('page-title-updated', event => event.preventDefault())
-  window.webContents.setWindowOpenHandler(({ url }) => { if (url === 'https://lrclib.net/' || url.startsWith('https://www.youtube.com/results?search_query=')) shell.openExternal(url); return { action: 'deny' } })
+  // As páginas das biografias, só nos acervos que o celular pesquisa.
+  const ABOUT = /^https:\/\/((pt|en)\.wikipedia\.org|www\.deezer\.com|musicbrainz\.org|www\.theaudiodb\.com)\/[^\s\\]*$/
+  window.webContents.setWindowOpenHandler(({ url }) => { if (url === 'https://lrclib.net/' || url.startsWith('https://www.youtube.com/results?search_query=') || ABOUT.test(url)) shell.openExternal(url); return { action: 'deny' } })
   window.webContents.on('will-navigate', event => event.preventDefault())
   window.webContents.session.setPermissionRequestHandler((_, __, allow) => allow(false))
   window.webContents.session.setPermissionCheckHandler(() => false)

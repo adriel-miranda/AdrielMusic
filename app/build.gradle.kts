@@ -19,8 +19,10 @@ android {
         applicationId = "com.adrielmusic.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 27
-        versionName = "2.21.0"
+        versionCode = 28
+        versionName = "2.22.0"
+        // Opcional, no mesmo arquivo da chave: driveAccount=alguem@gmail.com prende o Google Drive a essa conta.
+        buildConfigField("String", "DRIVE_ACCOUNT", "\"${signing.getProperty("driveAccount", "").trim()}\"")
     }
 
     signingConfigs {

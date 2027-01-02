@@ -1,6 +1,6 @@
 // As cores do player saem da capa, com as mesmas regras de CoverColors.kt.
 export const BRAND = { black: '#07030F', violet: '#7A1CFF', purple: '#A24BFF', magenta: '#E02BFF', indigo: '#4B1BFF' }
-const parse = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16))
+export const parse = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16))
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v))
 export const hex = c => '#' + c.map(v => Math.round(clamp(v, 0, 255)).toString(16).padStart(2, '0')).join('')
 export const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t)

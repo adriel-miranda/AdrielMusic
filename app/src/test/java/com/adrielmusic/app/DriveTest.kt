@@ -140,6 +140,14 @@ class DriveTest {
         assertEquals(light.title, now(light).title)
     }
 
+    @Test fun `com uma conta certa, outra nao entra`() = runBlocking {
+        assertEquals("eu@exemplo.com", drive.connected())
+        assertEquals("eu@exemplo.com", drive.connected("Eu@exemplo.com"))
+        assertEquals(null, drive.connected("outra@exemplo.com"))
+        assertEquals(DriveProblem.WRONG_ACCOUNT, drive.state.value.problem)
+        assertEquals("https://console.cloud.google.com/auth/clients?authuser=eu%40exemplo.com", com.adrielmusic.app.ui.screens.googlePage("https://console.cloud.google.com/auth/clients", "eu@exemplo.com"))
+    }
+
     @Test fun `celular novo recebe as do Drive, menos as retiradas`() = runBlocking {
         val sea = add("Maré"); add("Farol")
         drive.upload()

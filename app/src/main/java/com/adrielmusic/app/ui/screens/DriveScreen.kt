@@ -2,6 +2,9 @@ package com.adrielmusic.app.ui.screens
 
 import android.app.Activity
 import android.app.PendingIntent
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings as AndroidSettings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -27,6 +30,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.adrielmusic.app.BuildConfig
 import com.adrielmusic.app.data.Settings
 import com.adrielmusic.app.drive.DriveAccess
 import com.adrielmusic.app.drive.DriveCache
@@ -87,7 +91,7 @@ internal fun FreeDialog(plan: FreePlan, onDismiss: () -> Unit, onConfirm: () -> 
 )
 
 @Composable
-internal fun DriveContent(settings: Settings, state: DriveState, summary: DriveSummary, denied: DriveProblem?, connecting: Boolean, onBack: () -> Unit, actions: DriveActions) {
+internal fun DriveContent(settings: Settings, state: DriveState, summary: DriveSummary, denied: DriveProblem?, connecting: Boolean, onBack: () -> Unit, actions: DriveActions, only: String = BuildConfig.DRIVE_ACCOUNT) {
     val on = settings.driveAccount.isNotEmpty()
     var bringing by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
@@ -96,9 +100,15 @@ internal fun DriveContent(settings: Settings, state: DriveState, summary: DriveS
             if (!on) {
                 Detail("As músicas ficam em uma pasta do seu Google Drive e saem do celular. Ao tocar, o app baixa a música na hora e guarda as mais recentes. O espaço do Drive é o da sua conta do Google: 15 GB na gratuita.")
                 Detail("O app só enxerga os arquivos que ele mesmo manda. Ele não vê o resto do seu Drive nem a sua senha.")
+                if (only.isNotEmpty()) {
+                    Text("Conta: $only", Modifier.padding(top = 6.dp), style = MaterialTheme.typography.titleMedium)
+                    Detail("As músicas ficam no Drive desta conta. Ela precisa estar adicionada no celular.")
+                    val context = LocalContext.current
+                    TextButton({ runCatching { context.startActivity(Intent(AndroidSettings.ACTION_ADD_ACCOUNT).putExtra(AndroidSettings.EXTRA_ACCOUNT_TYPES, arrayOf("com.google"))) } }) { Text("Adicionar a conta ao celular") }
+                }
                 Button(actions.connect, enabled = !connecting) { Icon(Icons.Rounded.Cloud, null); Text(if (connecting) "Conectando…" else "Conectar ao Google Drive", Modifier.padding(start = 8.dp)) }
                 denied?.let { Warning(it.text) }
-                GoogleSteps(open = denied == DriveProblem.NOT_READY)
+                GoogleSteps(open = denied == DriveProblem.NOT_READY, only)
                 return@Column
             }
             Text("${summary.there} de ${songCount(summary.total)} no Drive", style = MaterialTheme.typography.headlineSmall)
@@ -132,9 +142,12 @@ internal fun DriveContent(settings: Settings, state: DriveState, summary: DriveS
     if (bringing) ConfirmDialog("Trazer ${songCount(summary.only)}?", "O app baixa todas do Drive e guarda dentro dele. Elas voltam a ocupar o celular e continuam também no Drive.", "Trazer", { bringing = false }) { bringing = false; actions.bringBack() }
 }
 
+/** Com mais de uma conta no navegador, abre já na certa. */
+internal fun googlePage(address: String, account: String) = if (account.isEmpty()) address else "$address?authuser=${Uri.encode(account)}"
+
 /** O Google só aceita apps que se apresentaram a ele. É feito uma vez, pelo dono da conta. */
 @Composable
-private fun GoogleSteps(open: Boolean) {
+private fun GoogleSteps(open: Boolean, only: String) {
     var shown by rememberSaveable(open) { mutableStateOf(open) }
     val links = LocalUriHandler.current
     val context = LocalContext.current
@@ -143,14 +156,14 @@ private fun GoogleSteps(open: Boolean) {
         Icon(if (shown) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, if (shown) "Fechar" else "Abrir")
     }
     if (!shown) return
-    Detail("O Google só libera o Drive para apps registrados. É grátis, leva uns dez minutos e fica mais fácil no computador.")
+    Detail("O Google só libera o Drive para apps registrados. É grátis, leva uns dez minutos e fica mais fácil no computador." + if (only.isEmpty()) "" else " Faça tudo com a conta $only.")
     @Composable fun Step(text: String, button: String? = null, address: String = "") {
         Text(text, Modifier.padding(top = 10.dp), style = MaterialTheme.typography.bodyMedium)
-        if (button != null) TextButton({ runCatching { links.openUri(address) } }) { Text(button) }
+        if (button != null) TextButton({ runCatching { links.openUri(googlePage(address, only)) } }) { Text(button) }
     }
     Step("1. Crie um projeto com o nome que quiser.", "Abrir o Google Cloud", "https://console.cloud.google.com/projectcreate")
     Step("2. Com ele escolhido, ative a Google Drive API.", "Abrir a Google Drive API", "https://console.cloud.google.com/apis/library/drive.googleapis.com")
-    Step("3. Em Google Auth Platform, preencha o nome do app e o seu e-mail e escolha o público Externo. Depois, em Público, toque em Publicar app.", "Abrir a Google Auth Platform", "https://console.cloud.google.com/auth/audience")
+    Step("3. Em Google Auth Platform, preencha o nome do app e o e-mail ${only.ifEmpty { "da sua conta" }} e escolha o público Externo. Depois, em Público, toque em Publicar app.", "Abrir a Google Auth Platform", "https://console.cloud.google.com/auth/audience")
     Step("4. Em Clientes, crie um cliente do tipo Android com estes dois dados:", "Abrir Clientes", "https://console.cloud.google.com/auth/clients")
     Copyable("Nome do pacote", context.packageName)
     Copyable("SHA-1", remember { DriveAccess.signature(context) })

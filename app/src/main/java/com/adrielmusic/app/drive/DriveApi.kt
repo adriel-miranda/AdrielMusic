@@ -17,6 +17,7 @@ enum class DriveProblem(val text: String) {
     OFFLINE("Sem conexão com o Google Drive. O app tenta de novo depois."),
     SIGNED_OUT("O Google pediu para entrar de novo. Toque em Conectar."),
     NOT_READY("O Google ainda não reconhece este app. Confira os passos em “Preparar o Google”."),
+    WRONG_ACCOUNT("O Google abriu outra conta. Toque em Conectar e escolha a que aparece nesta tela."),
     FULL("O Google Drive está cheio. Libere espaço nele e tente de novo."),
     GONE("Este arquivo não está mais no Google Drive."),
     WIFI_ONLY("Esta música está no Google Drive e os dados móveis estão desligados para ele."),

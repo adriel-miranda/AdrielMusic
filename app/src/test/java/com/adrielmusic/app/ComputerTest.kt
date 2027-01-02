@@ -3,6 +3,9 @@ package com.adrielmusic.app
 import android.content.Context
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
+import com.adrielmusic.app.data.pickGenre
+import com.adrielmusic.app.data.BandMember
+import com.adrielmusic.app.data.ArtistOrigin
 import com.adrielmusic.app.data.Listen
 import com.adrielmusic.app.data.Lyrics
 import com.adrielmusic.app.data.Song
@@ -71,7 +74,7 @@ class ComputerTest {
         val hello = ask("/hello")
         assertEquals("AdrielMusic", hello.json.getString("app"))
         assertFalse(hello.json.getBoolean("pairing"))
-        for (path in listOf("/library", "/song/1", "/listens", "/cover/artwork-a.jpg", "/lyrics/1", "/nada")) assertEquals(path, 401, ask(path).status)
+        for (path in listOf("/library", "/song/1", "/listens", "/cover/artwork-a.jpg", "/lyrics/1", "/world", "/mixes", "/artist?name=Banda", "/nada")) assertEquals(path, 401, ask(path).status)
         key = "inventada"
         assertEquals(401, ask("/library").status)
         assertEquals(0, uses)
@@ -132,6 +135,37 @@ class ComputerTest {
         val history = ask("/listens").json
         assertEquals("[[1000,0,60000],[2000,1,45000]]", history.getJSONArray("listens").toString())
         assertEquals(song.id, history.getJSONArray("songs").getJSONObject(0).getLong("id")); assertTrue(history.getJSONArray("songs").getJSONObject(1).isNull("id"))
+    }
+
+    @Test fun `manda mixes, parecidas, versos e o mapa`() = runBlocking {
+        connect()
+        val dao = app.repository.dao
+        val songs = List(6) { addSong("Som $it", ByteArray(10)) }
+        songs.forEach { dao.pickGenre(listOf(it.id), "Rock") }
+        dao.saveLyrics(Lyrics(songs[2].fileKey, "O mar me leva\npara longe daqui", ""))
+        assertEquals(1, ask("/library").json.getInt("news"))
+        val mix = ask("/mixes").json.getJSONArray("mixes").let { a -> List(a.length()) { a.getJSONObject(it) } }.first { it.getString("id") == "genero:Rock" }
+        assertEquals("Mix rock", mix.getString("name"))
+        assertEquals(6, mix.getJSONArray("songs").length())
+        val similar = ask("/song/${songs[1].id}/similar").json.getJSONArray("songs")
+        assertEquals(6, similar.length())
+        assertTrue((0 until 6).any { similar.getLong(it) == songs[1].id })
+        val verse = ask("/verses?q=leva%20para%20longe").json.getJSONArray("found").getJSONObject(0)
+        assertEquals(songs[2].id, verse.getLong("id"))
+        assertEquals("O mar me leva / para longe daqui", verse.getString("verse"))
+
+        assertEquals(1, ask("/world").json.getInt("waiting"))
+        dao.foundOrigin(ArtistOrigin("banda", "GB", "Londres", ArtistOrigin.FORMED, 1), listOf(BandMember("banda", "Rui", "BR", "Recife", ArtistOrigin.BORN, "baixo")))
+        val country = ask("/world").json.getJSONArray("countries").getJSONObject(0)
+        assertEquals("GB", country.getString("code"))
+        val band = country.getJSONArray("artists").getJSONObject(0)
+        assertEquals("Grupo formado em Londres", band.getString("detail"))
+        assertEquals("Brasil, nasceu em Recife", band.getJSONArray("members").getJSONObject(0).getString("origin"))
+        assertEquals(400, ask("/country", JSONObject().put("artist", "Banda").put("country", "??")).status)
+        assertEquals(200, ask("/country", JSONObject().put("artist", "Banda").put("country", "PT")).status)
+        assertEquals("PT", ask("/world").json.getJSONArray("countries").getJSONObject(0).getString("code"))
+        assertFalse("nome que não está na biblioteca não é pesquisado", ask("/artist?name=Estranho").json.getBoolean("found"))
+        assertEquals(404, ask("/photo?name=Estranho").status)
     }
 
     @Test fun `toca a partir de qualquer ponto`() {

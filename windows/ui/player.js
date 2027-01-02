@@ -174,7 +174,7 @@ async function problem(deck) {
     return
   }
   if (!playing.value) return
-  say(status === 404 ? `“${song.title}” não está mais no celular.` : song.missing ? `O arquivo de “${song.title}” não foi encontrado no celular.` : `Não foi possível tocar “${song.title}” no computador. O arquivo pode ter sido apagado ou estar em um formato que só o celular toca.`)
+  say(status === 404 ? `“${song.title}” não está mais no celular.` : song.away ? `“${song.title}” está só no Google Drive e o celular não conseguiu baixá-la agora. Confira a internet dele.` : song.missing ? `O arquivo de “${song.title}” não foi encontrado no celular.` : `Não foi possível tocar “${song.title}” no computador. O arquivo pode ter sido apagado ou estar em um formato que só o celular toca.`)
   if (++failures >= 3 || queue.value.items.length < 2 || queue.value.next(false) === null) return stop()
   start(queue.value.next(false))
 }
@@ -207,7 +207,8 @@ setInterval(() => {
   }
   // A conexão caiu sem avisar: em vez de esperar para sempre, trata como falha.
   stuck = waiting.value && loaded() ? stuck + 1 : 0
-  if (stuck > 12) { stuck = 0; problem(engine.active) }
+  // Uma que está só no Google Drive é baixada pelo celular antes de começar.
+  if (stuck > (current.value?.away ? 90 : 12)) { stuck = 0; problem(engine.active) }
   if (playing.value && ++saves % 5 === 0) save()
   const s = sleep.value
   if (s?.until && Date.now() >= s.until) { sleep.value = null; if (playing.value) goodNight() }

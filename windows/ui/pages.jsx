@@ -4,8 +4,10 @@ import { formatLong, formatNumber, genreName, languageName, mainArtist, plays, s
 import { AVATARS, bestOf, comparison, dateOf, datesOf, DAY_PARTS, dayLabel, dayName, endOf, MONTHS, SPANS, titleOf, todayNumber, UNLOCKED, weekRange, yearStart } from './listening.js'
 import { Artwork, Avatar, Chips, Empty, Icon, IconButton, SongList } from './parts.jsx'
 import { current, enqueue, playAll, playing, playNext, playSongs, resume } from './player.js'
-import { achievements, createPlaylist, dialog, go, hasGenres, hasLanguages, history, library, loadListens, menu, online, phone, route, say, setting, settings, update } from './state.js'
+import { achievements, createPlaylist, dialog, go, hasGenres, hasLanguages, hasNews, history, library, loadListens, menu, online, phone, route, say, setting, settings, update } from './state.js'
 import { Settings } from './settings.jsx'
+import { findVerses, loadMixes, mixes, similarTo } from './artists.js'
+import { ArtistPicture, ArtistStory, Countries, Country } from './world.jsx'
 
 const capital = text => text[0].toUpperCase() + text.slice(1)
 const minutes = n => n === 1 ? '1 minuto' : `${formatNumber(n)} minutos`
@@ -29,11 +31,17 @@ const ArtistCard = ({ a }) => <Card cover={a.cover} seed={a.name} icon="person" 
 const GenreCard = ({ g }) => <Card cover={g.cover} seed={genreName(g.name)} icon="category" title={genreName(g.name)} detail={songCount(g.songs.length)} onClick={() => go('genre', { key: g.name })} onPlay={() => playAll(g.songs, true)} />
 const PlaylistCard = ({ p }) => <Card cover={p.cover} seed={p.name} icon="queue_music" title={p.name} detail={songCount(p.songs.length)} onClick={() => go('playlist', { id: p.id })} onPlay={p.songs.length ? () => playAll(p.songs, false) : null} />
 
+const songsById = ids => ids.map(id => library.value.byId.get(id)).filter(Boolean)
+function MixCard({ m }) {
+  const songs = songsById(m.songs)
+  return <Card cover={songs.find(s => s.cover)?.cover} seed={m.name} icon="auto_awesome" title={m.name} detail={songCount(songs.length)} onClick={() => go('mix', { key: m.id })} onPlay={songs.length ? () => playSongs(songs, 0, { shuffle: false }) : null} />
+}
+
 // ---- Início -------------------------------------------------------------------------------------
 
 function Home() {
   const l = library.value, song = current.value
-  useEffect(() => { if (online.value) loadListens() }, [online.value])
+  useEffect(() => { if (online.value) { loadListens(); loadMixes() } }, [online.value, l])
   const today = new Date(), day = todayNumber(), h = history.value, week = h?.get('week', SPANS.week.start(day)), month = h?.get('month', SPANS.month.start(day))
   const special = today.getMonth() === 11 ? today.getFullYear() : today.getMonth() === 0 ? today.getFullYear() - 1 : null
   const tiles = [
@@ -49,6 +57,7 @@ function Home() {
       <Artwork cover={song.cover} seed={seedOf(song)} /><span class="song-text"><span>Continuar ouvindo</span><span class="title">{song.title}</span><span>{artistOf(song)}</span></span><Icon name="play_arrow" size={36} />
     </button>}
     {l.recentlyPlayed.length > 0 && <Section title="Tocadas recentemente"><SongCards songs={l.recentlyPlayed} /></Section>}
+    {mixes.value?.length > 0 && <Section title="Feitas para você"><Shelf>{mixes.value.map(m => <MixCard key={m.id} m={m} />)}</Shelf></Section>}
     {h && <button type="button" class="goals-card" onClick={() => go('stats')}><Icon name="bar_chart" size={30} /><span class="song-text"><span class="title">Sua semana em música</span><span class="soft">{week.plays ? `${minutes(week.minutes)} · ${week.songs[0].title}` : 'Ouça uma música para começar a semana.'}</span></span></button>}
     {special && h?.get('year', yearStart(special)).plays > 0 && <YearCard year={special} />}
     {h && <Section title={`Mais ouvidas de ${MONTHS[today.getMonth()]}`} onAll={() => go('stats', { span: 'month', start: SPANS.month.start(day), detail: 'songs' })}>
@@ -66,7 +75,7 @@ function Home() {
 // ---- Biblioteca ---------------------------------------------------------------------------------
 
 const LanguageCard = ({ l }) => <Card cover={l.cover} seed={l.name} icon="language" title={l.name} detail={songCount(l.songs.length)} onClick={() => go('language', { key: l.tag })} onPlay={() => playAll(l.songs, true)} />
-const TABS = [['songs', 'Músicas'], ['playlists', 'Playlists'], ['artists', 'Artistas'], ['albums', 'Álbuns'], ['genres', 'Gêneros'], ['languages', 'Idiomas'], ['favorites', 'Favoritas'], ['recent', 'Recentes']]
+const TABS = [['songs', 'Músicas'], ['playlists', 'Playlists'], ['artists', 'Artistas'], ['albums', 'Álbuns'], ['genres', 'Gêneros'], ['languages', 'Idiomas'], ['countries', 'Países'], ['favorites', 'Favoritas'], ['recent', 'Recentes']]
 
 const PlayBar = ({ songs, children }) => <div class="play-bar">{children}<span class="space" />
   <IconButton icon="shuffle" label="Tocar no aleatório" class="accent" onClick={() => playAll(songs, true)} />
@@ -85,7 +94,7 @@ function Library() {
   const l = library.value, tab = route.value.tab ?? 'songs'
   return <>
     <h1>Biblioteca</h1>
-    <Chips label="Mostrar" options={TABS.filter(t => t[0] === 'genres' ? hasGenres.value : t[0] === 'languages' ? hasLanguages.value : true)} value={tab} onSelect={t => { route.value = { page: 'library', tab: t } }} />
+    <Chips label="Mostrar" options={TABS.filter(t => t[0] === 'genres' ? hasGenres.value : t[0] === 'languages' ? hasLanguages.value : t[0] === 'countries' ? hasNews.value : true)} value={tab} onSelect={t => { route.value = { page: 'library', tab: t } }} />
     {tab === 'songs' && <><PlayBar songs={l.songs}><SortButton /><span class="soft">{songCount(l.songs.length)}</span></PlayBar><SongList songs={l.songs} /></>}
     {tab === 'recent' && <><PlayBar songs={l.recentlyAdded}><span class="soft">Últimas adicionadas</span></PlayBar><SongList songs={l.recentlyAdded} /></>}
     {tab === 'favorites' && (l.favorites.length ? <><PlayBar songs={l.favorites}><span class="soft">{songCount(l.favorites.length)}</span></PlayBar><SongList songs={l.favorites} /></> : <Empty icon="favorite" title="Nenhuma favorita ainda" text="Clique no coração de uma música para guardá-la aqui." />)}
@@ -93,6 +102,7 @@ function Library() {
     {tab === 'artists' && <div class="grid">{l.artists.map(a => <ArtistCard key={a.key} a={a} />)}</div>}
     {tab === 'genres' && <div class="grid">{l.genres.map(g => <GenreCard key={g.name} g={g} />)}</div>}
     {tab === 'languages' && <div class="grid">{l.languages.map(x => <LanguageCard key={x.tag} l={x} />)}</div>}
+    {tab === 'countries' && <Countries />}
     {tab === 'albums' && <div class="grid">{l.albums.map(a => <AlbumCard key={a.key} a={a} />)}</div>}
   </>
 }
@@ -108,7 +118,7 @@ function Playlists() {
   </>
 }
 
-function Detail({ kind, title, detail, cover, icon, round, songs, playlist, empty, genre, language }) {
+function Detail({ kind, title, detail, cover, icon, round, songs, playlist, empty, genre, language, picture, save, children }) {
   const more = e => {
     const box = e.currentTarget.getBoundingClientRect()
     menu.value = { x: box.left, y: box.bottom, items: [
@@ -119,9 +129,10 @@ function Detail({ kind, title, detail, cover, icon, round, songs, playlist, empt
     ] }
   }
   return <>
-    <header class="detail"><Artwork cover={cover} seed={title} icon={icon} round={round} /><div><span class="soft">{kind}</span><h1>{title}</h1><p class="soft">{detail}</p>
-      {songs.length > 0 && <div class="buttons"><button type="button" class="button" onClick={() => playAll(songs, false)}><Icon name="play_arrow" size={22} />Tocar</button><button type="button" class="button outline" onClick={() => playAll(songs, true)}><Icon name="shuffle" size={20} />Aleatório</button><IconButton icon="more_vert" label="Mais opções" onClick={more} /></div>}
+    <header class="detail">{picture ?? <Artwork cover={cover} seed={title} icon={icon} round={round} />}<div><span class="soft">{kind}</span><h1>{title}</h1><p class="soft">{detail}</p>
+      {songs.length > 0 && <div class="buttons"><button type="button" class="button" onClick={() => playAll(songs, false)}><Icon name="play_arrow" size={22} />Tocar</button><button type="button" class="button outline" onClick={() => playAll(songs, true)}><Icon name="shuffle" size={20} />Aleatório</button>{save && <button type="button" class="button outline" onClick={save}><Icon name="playlist_add" size={20} />Salvar como playlist</button>}<IconButton icon="more_vert" label="Mais opções" onClick={more} /></div>}
     </div></header>
+    {children}
     {songs.length ? <SongList songs={songs} playlist={playlist} numbered /> : <p class="soft none">{empty}</p>}
   </>
 }
@@ -138,7 +149,21 @@ function Artist() {
   // As músicas dele primeiro; depois, as que ele divide com outros artistas.
   const shared = a.known ? songsWithArtist(l.songs, a.name).filter(s => !a.songs.includes(s)) : []
   const albums = l.albums.filter(x => x.key && x.songs.some(s => a.songs.includes(s)))
-  return <><Detail kind="Artista" title={a.name} detail={length([...a.songs, ...shared]) + (shared.length ? ` · ${formatNumber(shared.length)} com outros artistas` : '')} cover={a.cover} icon="person" round songs={[...a.songs, ...shared]} />{albums.length > 0 && <Section title="Álbuns"><Shelf>{albums.map(x => <AlbumCard key={x.key} a={x} />)}</Shelf></Section>}</>
+  return <><Detail kind="Artista" title={a.name} detail={length([...a.songs, ...shared]) + (shared.length ? ` · ${formatNumber(shared.length)} com outros artistas` : '')} cover={a.cover} icon="person" round songs={[...a.songs, ...shared]} picture={hasNews.value && a.known && <ArtistPicture name={a.name} cover={a.cover} />}>{hasNews.value && a.known && <ArtistStory name={a.name} />}</Detail>{albums.length > 0 && <Section title="Álbuns"><Shelf>{albums.map(x => <AlbumCard key={x.key} a={x} />)}</Shelf></Section>}</>
+}
+const saveAs = (name, songs) => async () => { const id = await createPlaylist(name.slice(0, 80), songs); if (id !== null) go('playlist', { id }) }
+function Mix() {
+  useEffect(() => { loadMixes() }, [online.value])
+  const m = mixes.value?.find(x => x.id === route.value.key), songs = m && songsById(m.songs)
+  return m ? <Detail kind="Feita para você" title={m.name} detail={[m.detail, length(songs)].filter(Boolean).join(' · ')} cover={songs.find(s => s.cover)?.cover} icon="auto_awesome" songs={songs} save={saveAs(m.name, songs)} /> : mixes.value ? <Empty icon="auto_awesome" title="Este mix mudou" text="Os mixes se renovam conforme você ouve. Os de agora estão em Início." /> : <Loading />
+}
+function Similar() {
+  const { id } = route.value, song = library.value.byId.get(id), found = useSignal(null)
+  useEffect(() => { let on = true; found.value = null; if (song && online.value) similarTo(song).then(list => { if (on) found.value = list ?? [] }); return () => { on = false } }, [id, online.value])
+  if (!song) return <Gone />
+  if (!found.value) return <Loading />
+  const songs = songsById(found.value), title = `Parecidas com “${song.title}”`
+  return <Detail kind="Feita para você" title={title} detail={`Pelo gênero, artista, idioma e o que você ouve junto · ${length(songs)}`} cover={song.cover} icon="auto_awesome" songs={songs} save={songs.length ? saveAs(title, songs) : null} empty="Nenhuma parecida na biblioteca por enquanto. Escolher o gênero da música ajuda." />
 }
 function Genre() {
   const { key } = route.value, g = library.value.genres.find(x => x.name === key)
@@ -155,10 +180,23 @@ function Playlist() {
 
 // ---- Pesquisa -----------------------------------------------------------------------------------
 
+/** As letras ficam no celular: a pergunta sai quando a pessoa para de digitar. */
+function useVerses(query) {
+  const text = query.trim(), found = useSignal({ text: '', list: [] })
+  useEffect(() => {
+    if (!hasNews.value || text.length < 2) { found.value = { text, list: [] }; return }
+    let on = true
+    const wait = setTimeout(async () => { const list = await findVerses(text); if (on) found.value = { text, list } }, 350)
+    return () => { on = false; clearTimeout(wait) }
+  }, [text, hasNews.value])
+  return { list: found.value.list.map(f => ({ ...f, song: library.value.byId.get(f.id) })).filter(f => f.song), asking: found.value.text !== text }
+}
+const Verses = ({ list }) => <Section title="Na letra"><div class="found-verses">{list.map((f, i) => <button type="button" class="line" key={f.id} onClick={() => playSongs(list.map(x => x.song), i, { shuffle: false })}><Artwork cover={f.song.cover} seed={seedOf(f.song)} class="small" /><span class="song-text"><span class="title">{f.song.title} <span class="soft">· {artistOf(f.song)}</span></span><span class="accent">“{f.verse}”</span></span><Icon name="play_arrow" class="soft" /></button>)}</div></Section>
+
 function Search() {
-  const { query } = route.value, r = search(library.value, query)
+  const { query } = route.value, r = search(library.value, query), verses = useVerses(query)
   if (!r) return null
-  if (!r.songs.length && !r.artists.length && !r.albums.length && !r.playlists.length && !r.genres.length && !r.languages.length) return <Empty icon="search" title={`Nenhum resultado para “${query.trim()}”`} text="Procure pelo nome da música, do artista, do álbum, pelo gênero ou pelo idioma." />
+  if (!r.songs.length && !r.artists.length && !r.albums.length && !r.playlists.length && !r.genres.length && !r.languages.length && !verses.list.length) return verses.asking ? <Loading /> : <Empty icon="search" title={`Nenhum resultado para “${query.trim()}”`} text="Procure pelo nome da música, do artista, do álbum, pelo gênero, pelo idioma ou por um trecho da letra." />
   // Em blocos baixos, para as músicas encontradas já aparecerem na tela.
   const tiles = [
     ...r.genres.slice(0, 6).map(g => ({ kind: 'Gênero', name: g.name, cover: g.cover, icon: 'category', run: () => go('genre', { key: g.name }) })),
@@ -170,6 +208,7 @@ function Search() {
   return <>
     {tiles.length > 0 && <div class="tiles found-tiles">{tiles.map(t => <button type="button" class="tile" key={t.kind + t.name} onClick={t.run}><Artwork cover={t.cover} seed={t.name} icon={t.icon} round={t.round} /><span class="song-text"><span>{t.name}</span><small class="soft">{t.kind}</small></span></button>)}</div>}
     {r.songs.length > 0 && <Section title="Músicas"><SongList songs={r.songs} /></Section>}
+    {verses.list.length > 0 && <Verses list={verses.list} />}
   </>
 }
 
@@ -370,7 +409,7 @@ function Goals() {
   </>
 }
 
-const PAGES = { home: Home, library: Library, album: Album, artist: Artist, genre: Genre, language: Language, playlist: Playlist, search: Search, stats: Stats, year: Year, goals: Goals, settings: Settings }
+const PAGES = { home: Home, library: Library, album: Album, artist: Artist, genre: Genre, language: Language, playlist: Playlist, mix: Mix, similar: Similar, country: Country, search: Search, stats: Stats, year: Year, goals: Goals, settings: Settings }
 
 export function Page() {
   const l = library.value, r = route.value

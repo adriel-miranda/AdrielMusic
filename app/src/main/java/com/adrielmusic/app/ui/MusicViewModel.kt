@@ -1,6 +1,7 @@
 package com.adrielmusic.app.ui
 
 import kotlinx.coroutines.withContext
+import com.adrielmusic.app.BuildConfig
 import com.adrielmusic.app.data.artistClues
 import com.adrielmusic.app.data.songsWithArtist
 import kotlinx.coroutines.flow.drop
@@ -520,7 +521,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun enterDrive() {
-        val account = drive.connected() ?: run { driveDenied.value = drive.state.value.problem; return }
+        val account = drive.connected(BuildConfig.DRIVE_ACCOUNT) ?: run {
+            driveDenied.value = drive.state.value.problem
+            // A chave de outra conta não pode continuar valendo.
+            if (driveDenied.value == DriveProblem.WRONG_ACCOUNT) app.driveAccess.forget()
+            return
+        }
         updateSettings { it.copy(driveAccount = account) }
         app.scope.launch { syncDrive() }
     }

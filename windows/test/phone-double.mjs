@@ -55,9 +55,21 @@ export class PhoneDouble {
         if (q.headers['if-none-match'] === etag) { a.writeHead(304, { ETag: etag }); return a.end() }
         return json(this.library, 200, { ETag: etag })
       }
+      case 'mixes': return json({ mixes: this.mixes ?? [] })
+      case 'verses': return json({ found: (this.verses ?? []).filter(v => v.verse.toLowerCase().includes(searchParams.get('q').toLowerCase())) })
+      case 'world': return json(this.world)
+      case 'country': {
+        const { artists } = this.world.countries.find(c => c.artists.some(a => a.name === body.artist)) ?? { artists: this.world.unknown }, one = artists.splice(artists.findIndex(a => a.name === body.artist), 1)[0]
+        const there = this.world.countries.find(c => c.code === body.country) ?? this.world.countries[this.world.countries.push({ code: body.country, artists: [] }) - 1]
+        there.artists.push({ ...one, detail: 'País escolhido por você' }); this.world.countries = this.world.countries.filter(c => c.artists.length); return json({})
+      }
+      case 'artist': { const info = this.artists?.[searchParams.get('name')]; return this.noInternet ? json({ error: 'internet' }, 503) : json(info ? { found: true, whose: null, page: 'https://pt.wikipedia.org/wiki/X', source: 'Wikipédia', language: 'pt', translated: false, onlyFacts: false, ...info } : { found: false }) }
+      case 'photo': { const image = this.photos?.[searchParams.get('name')]; return this.noInternet ? json({}, 503) : image ? (a.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': image.length }), a.end(image)) : json({}, 404) }
       case 'listens': return json(this.listens)
       case 'cover': return this.covers[id] ? (a.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': this.covers[id].length }), a.end(this.covers[id])) : json({}, 404)
       case 'song': {
+        if (action === 'similar') return json({ songs: this.similar ?? [] })
+        if (this.slow?.[id]) await new Promise(done => setTimeout(done, this.slow[id]))
         const file = this.files[searchParams.has('voice') ? `${id}-${searchParams.get('voice')}` : id]
         if (!file) return json({}, 404)
         const m = /^bytes=(\d+)-(\d*)$/.exec(q.headers.range ?? ''), from = m ? Number(m[1]) : 0, to = m?.[2] ? Number(m[2]) : file.length - 1

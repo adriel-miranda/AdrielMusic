@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { CenterCut, MonoCheck } from '../ui/centercut.js'
 import { drift, wrap } from '../ui/card.js'
@@ -10,7 +10,35 @@ import { lineAt, parseLrc } from '../ui/lyrics.js'
 import { Queue } from '../ui/queue.js'
 import { PHRASES, ROCK_PHRASES, soundStyle, WORDS } from '../ui/genres.js'
 import { gainsFor, levelGain, preamp, PRESETS, withAuto } from '../ui/sound.js'
+import { countriesNamed, countryAt, MapView, placedArtist, readWorld, turns, visiblePins } from '../ui/world.js'
 import { song } from './phone-double.mjs'
+
+test('mapa: acha os países, guarda o ponto no zoom e não sai do mundo', () => {
+  const bytes = readFileSync(new URL('../app/mundo.bin', import.meta.url)), world = readWorld(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length))
+  for (const code of ['BR', 'US', 'JP', 'VA', 'LS', 'KR', 'GB']) { const { x, y } = world.byCode.get(code); assert.equal(countryAt(world, x, y, 10)?.code, code) }
+  assert.equal(countryAt(world, -3_000, 0, 100), null)
+  const view = Object.assign(new MapView(), { width: 1_000, height: 500 }), br = world.byCode.get('BR')
+  const before = view.toScreen(br.x, br.y)
+  view.change(5, ...before)
+  const after = view.toScreen(br.x, br.y)
+  assert.ok(Math.hypot(after[0] - before[0], after[1] - before[1]) < 0.01)
+  view.change(1, 0, 0, 1e6, 1e6); assert.ok(Math.abs(view.x) <= 32_000 && Math.abs(view.y) <= 16_230)
+  view.change(1e9); assert.equal(view.zoom, 60); view.change(1e-9); assert.deepEqual([view.zoom, Math.abs(view.x), Math.abs(view.y)], [1, 0, 0])
+  // Bélgica e Holanda se encostam de longe e se separam de perto.
+  const counts = new Map([['NL', 3], ['BE', 1], ['BR', 2]])
+  assert.deepEqual(visiblePins(world, counts, view, 11).map(p => p.code), ['NL', 'BR'])
+  view.change(12); assert.equal(visiblePins(world, counts, view, 11).length, 3)
+  for (const [code] of countriesNamed('')) assert.ok(existsSync(new URL(`../app/bandeiras/${code.toLowerCase()}.svg`, import.meta.url)), code)
+  assert.deepEqual(countriesNamed('japao'), [['JP', 'Japão']])
+  assert.equal(placedArtist({ countries: [{ code: 'BR', artists: [{ name: 'Lia Sá' }] }], unknown: [] }, 'lia sa').country, 'BR')
+})
+
+test('as procuras saem de duas em duas, a última pedida primeiro', async () => {
+  const turn = turns(2), order = []
+  let running = 0, most = 0
+  await Promise.all([1, 2, 3, 4, 5].map(n => turn(async () => { most = Math.max(most, ++running); await new Promise(r => setTimeout(r, 5)); order.push(n); running--; if (n === 2) throw new Error('falhou') }).catch(() => {})))
+  assert.equal(most, 2); assert.deepEqual(order.slice(2), [5, 4, 3])
+})
 
 test('biblioteca: ordena, agrupa e pesquisa sem acentos', () => {
   const lib = buildLibrary({ songs: [

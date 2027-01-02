@@ -1,10 +1,12 @@
 package com.adrielmusic.app.drive
 
+import android.accounts.Account
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import com.adrielmusic.app.BuildConfig
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.AuthorizationResult
 import com.google.android.gms.auth.api.identity.ClearTokenRequest
@@ -23,9 +25,10 @@ import java.util.concurrent.TimeoutException
  * A entrada no Google Drive, feita pelo próprio Android: a senha nunca passa pelo app. A única permissão pedida é a de ver e
  * mudar os arquivos que o próprio app criou.
  */
-class DriveAccess(private val context: Context) {
+class DriveAccess(private val context: Context, only: String = BuildConfig.DRIVE_ACCOUNT) {
     private val client by lazy { Identity.getAuthorizationClient(context) }
-    private val request = AuthorizationRequest.builder().setRequestedScopes(listOf(Scope("https://www.googleapis.com/auth/drive.file"))).build()
+    private val request = AuthorizationRequest.builder().setRequestedScopes(listOf(Scope("https://www.googleapis.com/auth/drive.file")))
+        .apply { if (only.isNotEmpty()) setAccount(Account(only, "com.google")) }.build()
     @Volatile private var key: String? = null
 
     /** Nulo se já está autorizado; senão, a tela do Google a abrir. */

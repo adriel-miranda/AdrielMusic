@@ -5,6 +5,18 @@ import android.webkit.MimeTypeMap
 import androidx.core.net.toUri
 import com.adrielmusic.app.AdrielMusicApp
 import com.adrielmusic.app.BuildConfig
+import com.adrielmusic.app.data.ArtistOrigin
+import com.adrielmusic.app.data.LyricsIndex
+import com.adrielmusic.app.data.PlacedArtist
+import com.adrielmusic.app.data.artistClues
+import com.adrielmusic.app.data.comparable
+import com.adrielmusic.app.data.mixes
+import com.adrielmusic.app.data.similarTo
+import com.adrielmusic.app.data.songsWithArtist
+import com.adrielmusic.app.data.worldArtists
+import com.adrielmusic.app.drive.isAway
+import com.adrielmusic.app.online.onlyFacts
+import com.adrielmusic.app.ui.aboutWhom
 import com.adrielmusic.app.data.Listen
 import com.adrielmusic.app.data.Playlist
 import com.adrielmusic.app.data.languageTag
@@ -66,6 +78,13 @@ class ComputerApi(private val app: AdrielMusicApp, private val onUse: () -> Unit
             "GET library" -> unlessKnown(request, library())
             "GET listens" -> unlessKnown(request, listens())
             "GET song", "HEAD song" -> withSong(id) { audio(it, request.query["voice"]) }
+            "GET song/similar" -> withSong(id) { song -> json(JSONObject().put("songs", ids(similarTo(song, here(), dao.allListens())))) }
+            "GET mixes" -> json(JSONObject().put("mixes", array(mixes(here(), dao.allListens())) { JSONObject().put("id", it.id).put("name", it.name).put("detail", it.detail).put("songs", ids(it.songs)) }))
+            "GET verses" -> verses(request.query["q"].orEmpty())
+            "GET world" -> world()
+            "GET artist" -> artist(request.query["name"].orEmpty())
+            "GET photo" -> photo(request.query["name"].orEmpty())
+            "POST country" -> country(body)
             "GET cover" -> cover(parts.getOrNull(1).orEmpty())
             "GET loudness" -> withSong(id) { json(JSONObject().put("loud", loudness.of(it).toDouble())) }
             "GET lyrics" -> withSong(id) { lyrics(it) }
@@ -92,18 +111,78 @@ class ComputerApi(private val app: AdrielMusicApp, private val onUse: () -> Unit
         val loud = dao.allLoudness().associate { it.fileKey to it.lufs }
         val missing = app.repository.missing.value
         val settings = app.settings.settings.value
-        return JSONObject()
+        // [news] diz ao computador o que este celular sabe responder.
+        return JSONObject().put("news", 1)
             .put("songs", array(dao.allSongs()) {
                 JSONObject().put("id", it.id).put("key", app.karaoke.name(it.fileKey)).put("title", it.title).put("artist", it.artist)
                     .put("album", it.album).put("genre", it.genre).put("language", it.language).put("albumArtist", it.albumArtist).put("track", it.trackNumber).put("duration", it.durationMs)
                     .put("trimStart", it.trimStartMs).put("trimEnd", it.trimEndMs).put("cover", coverName(it.artworkPath))
                     .put("added", it.addedAt).put("played", it.lastPlayedAt).put("favorite", it.favoritedAt)
-                    .put("loud", loud[it.fileKey]?.toDouble() ?: JSONObject.NULL).put("karaoke", app.karaoke.isReady(it)).put("missing", it.id in missing)
+                    .put("loud", loud[it.fileKey]?.toDouble() ?: JSONObject.NULL).put("karaoke", app.karaoke.isReady(it)).put("missing", it.id in missing).put("away", it.isAway)
             })
             .put("playlists", array(dao.allPlaylists()) {
                 JSONObject().put("id", it.id).put("name", it.name).put("cover", coverName(it.coverPath)).put("songs", JSONArray(dao.playlistSongIds(it.id)))
             })
             .put("settings", JSONObject().put("theme", settings.theme.name).put("accent", settings.accent.name).put("evenVolume", settings.evenVolume).put("monthGoal", settings.monthGoal))
+    }
+
+    /** As que podem tocar agora. */
+    private suspend fun here() = app.repository.missing.value.let { gone -> dao.allSongs().filter { it.id !in gone } }
+
+    private fun ids(songs: List<Song>) = JSONArray(songs.map { it.id })
+
+    private var index: Pair<Long, LyricsIndex>? = null
+
+    /** As letras ficam prontas por um minuto: a pessoa ainda está digitando. */
+    private suspend fun verses(text: String): HttpResponse {
+        val now = System.currentTimeMillis()
+        val ready = index?.takeIf { now - it.first in 0..60_000 }?.second ?: LyricsIndex(dao.allLyrics()).also { index = now to it }
+        val byKey = dao.allSongs().associateBy { it.fileKey }
+        return json(JSONObject().put("found", array(ready.find(text.take(200)).filter { it.fileKey in byKey }.take(50)) { JSONObject().put("id", byKey.getValue(it.fileKey).id).put("verse", it.verse) }))
+    }
+
+    // ---- Artistas e países -----------------------------------------------------------------------
+
+    private suspend fun world(): HttpResponse {
+        val world = worldArtists(dao.allSongs(), dao.origins())
+        val members = dao.bandMembers().groupBy { it.band }
+        fun artists(list: List<PlacedArtist>) = array(list) { a ->
+            JSONObject().put("name", a.name).put("detail", a.detail).put("songs", ids(a.songs)).put("group", a.origin?.kind == ArtistOrigin.FORMED).put("members", array(members[comparable(a.name)].orEmpty()) {
+                JSONObject().put("name", it.name).put("country", it.country).put("origin", it.origin).put("roles", it.roles).put("former", it.isFormer)
+            })
+        }
+        return json(
+            JSONObject().put("countries", array(world.countries) { JSONObject().put("code", it.code).put("artists", artists(it.artists)) })
+                .put("unknown", artists(world.unknown)).put("waiting", world.waiting).put("searching", app.settings.settings.value.findCountries),
+        )
+    }
+
+    private suspend fun country(body: JSONObject): HttpResponse {
+        val name = comparable(body.optString("artist"))
+        val code = body.optString("country")
+        if (name.isEmpty() || code !in java.util.Locale.getISOCountries()) return error(400, "pais")
+        dao.saveOrigins(listOf(ArtistOrigin(name, code, "", ArtistOrigin.CHOSEN, System.currentTimeMillis())))
+        return ok()
+    }
+
+    /** As pistas separam artistas de mesmo nome e não saem do celular. */
+    private suspend fun <T> about(name: String, search: suspend (List<String>, List<String>) -> T?): Result<T?> = dao.allSongs().let { songs ->
+        val own = songsWithArtist(songs, name)
+        // Só quem está na biblioteca: o celular não pesquisa nomes soltos a pedido da rede.
+        if (name.isBlank() || own.isEmpty()) Result.success(null) else try { Result.success(search(artistClues(songs, name), own.map { it.title })) } catch (e: java.io.IOException) { Result.failure(e) }
+    }
+
+    private suspend fun artist(name: String): HttpResponse {
+        val info = about(name) { clues, titles -> app.artists.of(name, clues, titles) }.getOrElse { return error(503, "internet") } ?: return json(JSONObject().put("found", false))
+        return json(
+            JSONObject().put("found", true).put("whose", aboutWhom(name, info) ?: JSONObject.NULL).put("summary", info.summary).put("text", info.text).put("page", info.page).put("source", info.source)
+                .put("language", info.language).put("translated", info.translated).put("onlyFacts", info.onlyFacts),
+        )
+    }
+
+    private suspend fun photo(name: String): HttpResponse {
+        val photo = about(name) { clues, titles -> app.photos.of(name, clues, titles) }.getOrElse { return error(503, "internet") }
+        return if (photo == null || !photo.file.isFile) error(404, "foto") else HttpResponse(200, "image/jpeg", content = FileContent(photo.file))
     }
 
     /** O histórico, para as mais ouvidas. Cada música aparece uma vez, com os textos da última audição. */

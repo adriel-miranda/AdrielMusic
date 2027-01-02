@@ -311,4 +311,89 @@ test('com as animações do Windows desligadas, o fundo e o personagem não pisc
   await page.emulateMedia({ reducedMotion: 'no-preference' })
 })
 
+test('com um celular mais antigo, o que ele não sabe responder não aparece', { skip }, async () => {
+  await page.click('.nav:has-text("Biblioteca")')
+  assert.equal(await page.locator('.chip:text-is("Países")').count(), 0)
+  await page.click('.song >> nth=0', { button: 'right' })
+  assert.equal(await page.locator('.menu button:has-text("Parecidas")').count(), 0)
+  await page.keyboard.press('Escape')
+  assert.ok(!phone.requests.some(r => /^\/(world|mixes|verses|artist|photo)/.test(r.url)))
+})
+
+test('mixes, parecidas e busca por trecho da letra', { skip }, async () => {
+  phone.mixes = [{ id: 'genero:Rap', name: 'Mix rap', detail: 'O rap da sua biblioteca', songs: [2, 1, 99] }]
+  phone.similar = [6, 2]
+  phone.verses = [{ id: 3, verse: 'Verso do meio / que ninguém esquece' }]
+  phone.world = { countries: [{ code: 'GB', artists: [{ name: 'Rui', detail: 'Grupo formado em Londres', songs: [3, 4, 5, 6], group: true, members: [{ name: 'Ana', country: 'BR', origin: 'Brasil, nasceu em Recife', roles: 'baixo', former: false }, { name: 'Bob', country: '', origin: 'País não encontrado', roles: '', former: true }] }] }], unknown: [{ name: 'Lia', detail: '', songs: [1, 2], group: false, members: [] }], waiting: 0, searching: true }
+  phone.artists = { Rui: { summary: 'Banda inglesa', text: 'Uma história comprida. '.repeat(60) } }
+  phone.photos = { Rui: readFileSync(join(root, 'app', 'icone.png')) }
+  phone.library.news = 1; phone.changed(); await page.evaluate(() => window.desktop.ask('check'))
+  await page.click('.nav:has-text("Início")')
+  await page.click('.card-main:has-text("Mix rap")')
+  await page.waitForSelector('.detail h1:text-is("Mix rap")')
+  assert.deepEqual(await page.locator('.song .song-text .title').allTextContents(), ['B segunda', 'A curta'])
+  await page.click('.buttons button:has-text("Salvar como playlist")')
+  await until(() => phone.library.playlists.some(p => p.name === 'Mix rap' && p.songs.join() === '2,1'), 'mix não virou playlist')
+  await songs()
+  await page.click('.song:has-text("A curta")', { button: 'right' }); await page.click('.menu button:has-text("Parecidas com esta")')
+  await page.waitForSelector('.detail h1:has-text("Parecidas com “A curta”")')
+  assert.deepEqual(await page.locator('.song .song-text .title').allTextContents(), ['F longa', 'B segunda'])
+  await page.fill('.search input', 'ninguém esquece')
+  await page.click('.found-verses .line:has-text("C cantada")')
+  await until(async () => await title() === 'C cantada', 'o verso não tocou a música')
+  await page.fill('.search input', '')
+})
+
+test('sem internet no celular, a biografia avisa e volta ao tentar de novo', { skip }, async () => {
+  phone.noInternet = true
+  await songs(); await page.click('.chip:text-is("Artistas")'); await page.click('.card-main:has-text("Lia")')
+  await page.waitForSelector('.about-card:has-text("Confira a internet")')
+  await wait(500)
+  assert.ok(phone.requests.filter(r => r.url === '/artist?name=Lia').length <= 2, 'pediu sem parar')
+  phone.noInternet = false; phone.artists.Lia = { summary: 'Cantora', text: 'Vida.' }
+  await page.click('.about-card button:text-is("Tentar de novo")')
+  await page.waitForSelector('.about-card h3:text-is("Cantora")')
+})
+
+test('países: mapa com zoom, página do país, integrantes e escolha do país', { skip }, async () => {
+  await songs(); await page.click('.chip:text-is("Países")')
+  const map = page.locator('.map canvas'), name = () => page.textContent('.map-tip')
+  await page.waitForSelector('.country-list .line:has-text("Reino Unido")')
+  await wait(500)
+  const { width, height } = await map.boundingBox(), scale = Math.min(width / (2.04 * 32_000), height / (2.04 * 16_230))
+  const { readWorld } = await import('../ui/world.js'), bytes = readFileSync(join(root, 'app', 'mundo.bin')), { byCode } = readWorld(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length))
+  const spot = code => ({ x: byCode.get(code).x * scale + width / 2, y: byCode.get(code).y * scale + height / 2 })
+  await map.hover({ position: spot('BR') })
+  assert.equal(await name(), 'Brasilnenhum artista')
+  await page.click('[aria-label="Aumentar o mapa"]'); await wait(350)
+  await page.click('[aria-label="Ver o mundo inteiro"]'); await wait(350)
+  await map.hover({ position: spot('GB') }); await page.mouse.wheel(0, -120); await page.mouse.wheel(0, -120); await wait(200)
+  assert.equal(await page.locator('.page').evaluate(e => e.scrollTop), 0, 'a roda do mouse no mapa rolou a página')
+  await map.hover({ position: { ...spot('GB'), x: spot('GB').x + 1 } })
+  assert.equal(await name(), 'Reino Unido1 artista', 'o zoom tirou o país de baixo do mouse')
+  await map.click({ position: spot('GB') })
+  await page.waitForSelector('.country-artist:has-text("Rui") h3:text-is("Banda inglesa")')
+  await page.waitForSelector('.country-artist img.photo')
+  assert.match(await page.textContent('.members'), /Ana.*Brasil, nasceu em Recife.*Baixo/)
+  assert.ok(await page.locator('.members img.flag').first().evaluate(i => i.complete && i.naturalWidth > 0), 'sem bandeira')
+  await page.click('.country-artist .text-button:text-is("Ler mais")'); await page.click('.country-artist .text-button:text-is("Mostrar menos")')
+  await page.click('.country-artist .line:has-text("Rui")')
+  await page.waitForSelector('.story .origin:has-text("Grupo formado em Londres")'); await page.waitForSelector('.detail img.photo')
+  await songs(); await page.click('.chip:text-is("Países")'); await page.click('.country-list .line:has-text("Sem país")')
+  await page.click('[aria-label="Escolher o país de Lia"]')
+  await page.fill('[aria-label="Nome do país"]', 'japao'); await page.keyboard.press('Enter')
+  await until(() => phone.posts.some(p => p.path === '/country' && p.body.artist === 'Lia' && p.body.country === 'JP'), 'país não chegou')
+  await page.waitForSelector('.empty:has-text("Todos os artistas têm país.")')
+})
+
+test('uma que está só no Google Drive espera o celular baixar', { skip }, async () => {
+  phone.library.songs.find(s => s.id === 2).away = true; phone.slow = { 2: 11_000 }; phone.changed(); await page.evaluate(() => window.desktop.ask('check'))
+  await songs(); await page.click('.chip:text-is("Músicas")'); await page.waitForSelector('.song:has-text("B segunda"):has-text("No Google Drive")')
+  const before = phone.requests.length
+  await play('B segunda')
+  await until(async () => await level(500) > 0.04, 'não tocou', 16_000)
+  assert.equal(await title(), 'B segunda')
+  assert.equal(phone.requests.slice(before).filter(r => r.url === '/song/2').length, 1, 'pediu mais de uma vez')
+})
+
 test('nenhum erro na tela', { skip }, () => assert.deepEqual(problems, []))

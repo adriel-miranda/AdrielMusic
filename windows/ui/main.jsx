@@ -8,7 +8,8 @@ import { Artwork, Icon, IconButton, Menu, GenreDialog, LanguageDialog, Playlists
 import { current, next, position, previous, restore, seek, setVolume, toggle } from './player.js'
 import { EqualizerDialog } from './settings.jsx'
 import { ShareDialog } from './share.jsx'
-import { back, canBack, canForward, dialog, forward, go, library, menu, phone, player, ready, route, setQuery, settings, start, toast } from './state.js'
+import { CountryDialog } from './world.jsx'
+import { back, canBack, canForward, dialog, forward, go, hasNews, library, menu, phone, player, ready, route, setQuery, settings, start, toast } from './state.js'
 
 const Nav = ({ icon, label, on, onClick }) => <button type="button" class={`nav ${on ? 'on' : ''}`} aria-current={on ? 'page' : undefined} onClick={onClick}><Icon name={icon} />{label}</button>
 
@@ -36,7 +37,7 @@ function TopBar() {
   useEffect(() => { const focus = () => { player.open.value = false; box.current?.focus(); box.current?.select() }; addEventListener('buscar', focus); return () => removeEventListener('buscar', focus) }, [])
   return <header class="top">
     <IconButton icon="arrow_back" label="Voltar" disabled={!canBack.value} onClick={back} /><IconButton icon="arrow_forward" label="Avançar" disabled={!canForward.value} onClick={forward} />
-    <label class="search"><Icon name="search" size={20} /><input ref={box} type="search" placeholder="Música, artista, álbum ou gênero" aria-label="Pesquisar na biblioteca" value={page === 'search' ? query : ''} onInput={e => setQuery(e.currentTarget.value)} /></label>
+    <label class="search"><Icon name="search" size={20} /><input ref={box} type="search" placeholder={hasNews.value ? 'Música, artista, álbum, gênero ou um trecho da letra' : 'Música, artista, álbum ou gênero'} aria-label="Pesquisar na biblioteca" value={page === 'search' ? query : ''} onInput={e => setQuery(e.currentTarget.value)} /></label>
     <IconButton icon="settings" label="Configurações" onClick={() => go('settings')} />
   </header>
 }
@@ -53,7 +54,7 @@ function App() {
   const d = dialog.value
   return <>
     {connected ? <><Shell /><NowPlaying /><Karaoke /></> : <Connect />}
-    {d?.kind === 'playlists' && <PlaylistsDialog songs={d.songs} />}{d?.kind === 'genre' && <GenreDialog songs={d.songs} />}{d?.kind === 'language' && <LanguageDialog songs={d.songs} />}{d?.kind === 'equalizer' && <EqualizerDialog />}{d?.kind === 'share' && <ShareDialog key={d.song.id} song={d.song} />}{d?.kind === 'counting' && <CountingDialog />}
+    {d?.kind === 'playlists' && <PlaylistsDialog songs={d.songs} />}{d?.kind === 'genre' && <GenreDialog songs={d.songs} />}{d?.kind === 'language' && <LanguageDialog songs={d.songs} />}{d?.kind === 'equalizer' && <EqualizerDialog />}{d?.kind === 'share' && <ShareDialog key={d.song.id} song={d.song} />}{d?.kind === 'country' && <CountryDialog artist={d.artist} />}{d?.kind === 'counting' && <CountingDialog />}
     <Menu />
     <div class="toasts" role="status">{toast.value && <p key={toast.value.at}>{toast.value.text}</p>}</div>
   </>
