@@ -13,6 +13,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -56,7 +57,7 @@ private val List<Song>.differ get() = distinctBy { it.artist }.size > 1
 
 /** Mostra as músicas repetidas. Nada sai sem o usuário escolher e confirmar. */
 @Composable
-fun DuplicatesScreen(songs: List<Song>, missing: Set<Long>, onBack: () -> Unit, onPlay: (Song) -> Unit, onKeep: (Song, List<Song>) -> Unit, findArtist: suspend (String) -> ArtistFound = { ArtistFound(false, false) }) {
+fun DuplicatesScreen(songs: List<Song>, missing: Set<Long>, onBack: () -> Unit, onPlay: (Song) -> Unit, onKeep: (List<Pair<Song, List<Song>>>) -> Unit, findArtist: suspend (String) -> ArtistFound = { ArtistFound(false, false) }) {
     val groups by produceState<List<List<Song>>?>(null, songs, missing) { value = withContext(Dispatchers.Default) { findDuplicates(songs, missing) } }
     // Com nomes de artista diferentes, só um costuma levar à foto e à biografia certas.
     val artists = remember { mutableStateMapOf<String, ArtistFound>() }
@@ -66,7 +67,10 @@ fun DuplicatesScreen(songs: List<Song>, missing: Set<Long>, onBack: () -> Unit, 
         names.forEach { name -> launch { turns.withPermit { artists[name] = if (name.isBlank()) ArtistFound(false, false) else findArtist(name) } } }
     }
     val chosen = remember { mutableStateMapOf<Long, Long>() }
-    var confirming by remember { mutableStateOf<Pair<Song, List<Song>>?>(null) }
+    var confirming by remember { mutableStateOf<List<Pair<Song, List<Song>>>?>(null) }
+    fun chosenIn(group: List<Song>) = group.firstOrNull { it.id == chosen[group.minOf(Song::id)] }
+    fun keepOf(group: List<Song>) = chosenIn(group) ?: suggestedCopy(group, missing, artists)
+    fun checking(group: List<Song>) = chosenIn(group) == null && group.differ && group.any { it.artist !in artists }
     Column(Modifier.fillMaxSize()) {
         ScreenBar("Músicas repetidas", onBack)
         val found = groups
@@ -79,16 +83,20 @@ fun DuplicatesScreen(songs: List<Song>, missing: Set<Long>, onBack: () -> Unit, 
                         "Já vem marcada a cópia que mostra a foto e a biografia do artista. Você pode escolher outra. A que fica herda as playlists, o favorito e a contagem das outras. Versões ao vivo e remixes não são consideradas repetidas.",
                         Modifier.padding(horizontal = 20.dp, vertical = 8.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    val waiting = found.count(::checking)
+                    Button({ confirming = found.map { group -> keepOf(group).let { it to group - it } } }, Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), enabled = waiting == 0) {
+                        Text(if (waiting > 0) "Conferindo os artistas: ${found.size - waiting} de ${found.size}" else "Remover todas as repetidas (${found.sumOf { it.size - 1 }})")
+                    }
                 }
                 items(found, key = { it.minOf(Song::id) }) { group ->
                     val key = group.minOf(Song::id)
-                    val keep = group.firstOrNull { it.id == chosen[key] } ?: suggestedCopy(group, missing, artists)
-                    val checking = chosen[key] == null && group.differ && group.any { it.artist !in artists }
+                    val keep = keepOf(group)
+                    val checking = checking(group)
                     Column(Modifier.padding(vertical = 8.dp)) {
                         group.forEach { song ->
                             Copy(song, song == keep, song.id in missing, artists[song.artist], { chosen[key] = song.id }, { onPlay(song) })
                         }
-                        OutlinedButton({ confirming = keep to group - keep }, Modifier.padding(start = 20.dp, top = 4.dp), enabled = !checking) {
+                        OutlinedButton({ confirming = listOf(keep to group - keep) }, Modifier.padding(start = 20.dp, top = 4.dp), enabled = !checking) {
                             Text(if (checking) "Conferindo o artista…" else if (group.size == 2) "Remover a outra" else "Remover as outras ${group.size - 1}")
                         }
                     }
@@ -97,14 +105,17 @@ fun DuplicatesScreen(songs: List<Song>, missing: Set<Long>, onBack: () -> Unit, 
             }
         }
     }
-    confirming?.let { (keep, others) ->
+    confirming?.let { groups ->
+        val others = groups.flatMap { it.second }
+        val keep = groups.first().first
         val erased = others.count { it.isOnlyCopy }
         ConfirmDialog(
             "Remover ${if (others.size == 1) "a cópia" else "${others.size} cópias"}?",
-            "Fica “${keep.title}” (${keep.fileName}). As outras saem do app e não voltam nas próximas buscas, mas os arquivos que já estavam no celular não são apagados." +
+            (if (groups.size == 1) "Fica “${keep.title}” (${keep.fileName}). As outras saem" else "De cada música fica só a cópia marcada, com as playlists, o favorito e a contagem das outras. As repetidas saem") +
+                " do app e não voltam nas próximas buscas, mas os arquivos que já estavam no celular não são apagados." +
                 if (erased > 0) "\n\nAtenção: ${if (erased == 1) "uma delas foi baixada" else "$erased delas foram baixadas"} por dentro do app e será apagada de vez.".let { if (erased > 1) it.replace("será apagada", "serão apagadas") else it } else "",
             "Remover", { confirming = null },
-        ) { onKeep(keep, others) }
+        ) { onKeep(groups) }
     }
 }
 

@@ -26,7 +26,9 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaMetadata
@@ -171,9 +173,46 @@ class PlayerPageTest {
         rule.onNodeWithText("2:44").assertExists()
         for (button in listOf("Anterior", "Pausar", "Próxima")) rule.onNodeWithContentDescription(button).performClick()
         assertEquals(listOf("anterior", "pausar", "próxima"), player.asked)
+        rule.mainClock.advanceTimeBy(500)
         rule.onNodeWithText("Farol").performClick()
         assertEquals(true, opened)
         player.release()
+    }
+
+    @Test fun `capsula aceita toque torto, e so sai com um arrasto claro para cima`() {
+        val done = mutableListOf<String>()
+        val spot = capsuleSpot(40, 1f, null)
+        rule.setContent { FloatingCapsule(FloatingSong("Farol", "Lia", null, true), spot, false, { done += "abriu" }, { done += "saiu" }) }
+        val capsule = rule.onNodeWithContentDescription("Tocando Farol. Toque para abrir os controles")
+        fun touch(x: Float, y: Float, dx: Float, dy: Float, hold: Long = 50): String {
+            done.clear()
+            capsule.performTouchInput { down(androidx.compose.ui.geometry.Offset(x, y)); advanceEventTime(hold); moveBy(androidx.compose.ui.geometry.Offset(dx / 2, dy / 2)); moveBy(androidx.compose.ui.geometry.Offset(dx / 2, dy / 2)); up() }
+            return done.joinToString()
+        }
+        // Só o que fica abaixo da barra (40) recebe toque de verdade: vale até nos cantos.
+        assertEquals("abriu", touch(4f, 72f, 0f, 0f))
+        assertEquals("abriu", touch(148f, 42f, 0f, 0f))
+        assertEquals("dedo escorregou", "abriu", touch(76f, 60f, 14f, -22f))
+        assertEquals("puxou para baixo", "abriu", touch(76f, 50f, 0f, 60f))
+        assertEquals("segurou", "abriu", touch(76f, 50f, 0f, 0f, hold = 1_500))
+        assertEquals("saiu", touch(76f, 60f, 5f, -50f))
+        rule.onNodeWithTag("tracinho", useUnmergedTree = true).assertExists()
+    }
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "w393dp-h851dp-xhdpi")
+    @Test fun `tela da capsula`() {
+        val dir = System.getenv("TELA_LETRA") ?: return
+        var view: View? = null
+        rule.setContent {
+            view = androidx.compose.ui.platform.LocalView.current
+            AdrielMusicTheme(ThemeMode.DARK, Accent.entries[0]) { FloatingCapsule(FloatingSong("Farol", "Lia", null, true), capsuleSpot(72, 2f, Rect(370, 14, 416, 60)), false, {}, {}) }
+        }
+        rule.runOnIdle {
+            val b = android.graphics.Bitmap.createBitmap(320, 160, android.graphics.Bitmap.Config.ARGB_8888)
+            view!!.draw(android.graphics.Canvas(b).apply { drawColor(android.graphics.Color.GRAY) })
+            java.io.File(dir, "capsula.png").outputStream().use { b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        }
     }
 
     @Test fun `capsula abre com um toque`() {
@@ -195,7 +234,8 @@ class PlayerPageTest {
         // Barra baixa ainda serve; recorte largo ou sem barra, fica logo abaixo.
         assertEquals(0, capsuleSpot(72, 3f, null).top)
         assertEquals(96, capsuleSpot(96, 3f, Rect(240, 0, 840, 90)).top)
-        assertEquals(0, capsuleSpot(0, 3f, null).reach)
+        assertEquals(0, capsuleSpot(0, 3f, null).top)
+        assertTrue("cabe um dedo", plain.touch >= 2 * 150 && plain.reach >= 2 * 36)
     }
 
     class Host : Service() { override fun onBind(intent: Intent?) = null }

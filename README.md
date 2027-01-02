@@ -122,7 +122,7 @@ A foto do alto da página do artista e do cartão **Sobre o artista** é da mesm
 
 ### Mini player sobre outros apps
 
-Em **Configurações > Mini player sobre outros apps** (`floating/`). Com a música tocando e o app fora da tela, uma cápsula fica no meio da barra de status, em volta da câmera quando ela é central. O Android não entrega a outro app os toques feitos sobre essa barra; por isso, uma faixa estreita e invisível logo abaixo da cápsula recebe o toque. Em telas com recorte largo, a cápsula inteira fica abaixo da barra. O toque abre o cartão com o tempo e os controles; arrastar a cápsula para cima a tira até o app ser aberto de novo. Some um minuto depois de pausar, com o celular deitado e em tela cheia. Precisa da autorização "Sobrepor a outros apps", que só pode ser dada nas configurações do Android. No Android 15 ou mais novo, um app instalado por APK pode ter de ser liberado antes em **Informações do app > ⋮ > Permitir configurações restritas**.
+Em **Configurações > Mini player sobre outros apps** (`floating/`). Com a música tocando e o app fora da tela, uma cápsula fica no meio da barra de status, em volta da câmera quando ela é central. O Android não entrega a outro app os toques feitos sobre essa barra; por isso, uma faixa de 152 por 36 dp logo abaixo da cápsula, marcada por um tracinho, recebe o toque, mesmo torto ou demorado. Em telas com recorte largo, a cápsula inteira fica abaixo da barra. O toque abre o cartão com o tempo e os controles; arrastar dali para cima, com um gesto claro, tira a cápsula até o app ser aberto de novo. Some um minuto depois de pausar, com o celular deitado e em tela cheia. Precisa da autorização "Sobrepor a outros apps", que só pode ser dada nas configurações do Android. No Android 15 ou mais novo, um app instalado por APK pode ter de ser liberado antes em **Informações do app > ⋮ > Permitir configurações restritas**.
 
 ### Letras
 
@@ -162,7 +162,7 @@ O app entrega a imagem ou o vídeo ao Instagram, ao WhatsApp ou a outro app; que
 
 ### Widget, repetidas e retiradas
 
-O widget da tela inicial tem capa, título e controles. **Configurações > Músicas repetidas** agrupa cópias pelo título, artista e duração e já marca a que mostra a foto e a biografia do artista (`suggestedCopy`); a pessoa pode escolher outra antes de remover; a cópia mantida herda playlists, favorito e audições.
+O widget da tela inicial tem capa, título e controles. **Configurações > Músicas repetidas** agrupa cópias pelo título, artista e duração e já marca a que mostra a foto e a biografia do artista (`suggestedCopy`); a pessoa pode escolher outra antes de remover, uma música por vez ou em **Remover todas as repetidas**; a cópia mantida herda playlists, favorito e audições.
 
 O que sai da biblioteca não volta nas buscas, nem com o arquivo renomeado ou em outra cópia da mesma gravação que continua no app (`MusicRepository.kt`, `isRemovedCopy`). A lista fica em **Configurações > Músicas retiradas**, onde dá para trazer uma ou todas de volta. **Esvaziar biblioteca** não conta como retirar: uma busca feita pela pessoa traz tudo de novo.
 

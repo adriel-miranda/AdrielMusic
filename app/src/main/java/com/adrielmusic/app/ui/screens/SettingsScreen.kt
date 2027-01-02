@@ -71,7 +71,7 @@ fun SettingsScreen(
             Toggle(
                 "Mini player sobre outros apps",
                 if (settings.floatingPlayer && !canFloat) "Falta autorizar. Toque aqui, escolha AdrielMusic e ligue “Permitir sobreposição a outros apps”"
-                else "Uma cápsula no meio da barra de status enquanto a música toca. Toque logo abaixo dela para abrir os controles; arraste dali para cima para tirar",
+                else "Uma cápsula no meio da barra de status enquanto a música toca. Toque no tracinho logo abaixo dela para abrir os controles; arraste dali para cima para tirar",
                 floats,
             ) { v ->
                 update { it.copy(floatingPlayer = v) }

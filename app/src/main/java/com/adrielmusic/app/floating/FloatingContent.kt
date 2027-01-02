@@ -3,14 +3,16 @@ package com.adrielmusic.app.floating
 import android.content.res.Configuration
 import android.view.WindowManager
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -26,13 +28,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -51,6 +58,7 @@ import com.adrielmusic.app.ui.formatTime
 import com.adrielmusic.app.ui.readableOn
 import com.adrielmusic.app.ui.screens.ThinSlider
 import kotlinx.coroutines.delay
+import kotlin.math.abs
 
 @Composable
 internal fun FloatingContent(window: FloatingWindow, store: SettingsStore, player: Player, onOpenApp: () -> Unit, onDismiss: () -> Unit) {
@@ -85,17 +93,54 @@ private fun Modifier.onSwipeUp(action: () -> Unit) = pointerInput(Unit) {
     }
 }
 
-/** Fechado: a capa e as barrinhas do som, no meio da barra de status. O espaço entre elas é o da câmera. */
+/**
+ * O toque na cápsula. Vale qualquer um, mesmo torto, demorado ou com o dedo escorregando; só um arrasto claro para
+ * cima a tira da tela. [onPress] diz se há um dedo nela.
+ */
+private fun Modifier.onCapsuleTouch(onPress: (Boolean) -> Unit, onOpen: () -> Unit, onDismiss: () -> Unit) = pointerInput(Unit) {
+    awaitEachGesture {
+        val start = awaitFirstDown(requireUnconsumed = false)
+        onPress(true)
+        try {
+            while (true) {
+                val finger = awaitPointerEvent().changes.firstOrNull { it.id == start.id } ?: return@awaitEachGesture
+                if (finger.isConsumed) return@awaitEachGesture
+                val up = start.position.y - finger.position.y
+                val side = abs(finger.position.x - start.position.x)
+                finger.consume()
+                if (!finger.pressed) return@awaitEachGesture if (up > 32.dp.toPx() && up > side) onDismiss() else onOpen()
+            }
+        } finally {
+            onPress(false)
+        }
+    }
+}
+
+/**
+ * Fechado: a capa e as barrinhas do som, no meio da barra de status. O espaço entre elas é o da câmera. O tracinho
+ * logo abaixo marca onde tocar, porque o Android fica com os toques dados em cima da barra.
+ */
 @Composable
 internal fun FloatingCapsule(song: FloatingSong, spot: CapsuleSpot, effects: Boolean, onOpen: () -> Unit, onDismiss: () -> Unit) = with(LocalDensity.current) {
     val height = spot.height.toDp()
+    val below = spot.top >= spot.bar
+    val open by rememberUpdatedState(onOpen)
+    val dismiss by rememberUpdatedState(onDismiss)
+    var pressed by remember { mutableStateOf(false) }
+    val haptic = LocalHapticFeedback.current
+    val grown by animateFloatAsState(if (pressed) 1.12f else 1f, tween(90), label = "toque")
     Box(
-        Modifier.width(spot.width.toDp()).height((if (spot.reach > 0) spot.bar + spot.reach else spot.height).toDp()).onSwipeUp(onDismiss)
-            .semantics { contentDescription = "Tocando ${song.title}. Toque para abrir os controles" }
-            .clickable(remember { MutableInteractionSource() }, indication = null, role = Role.Button, onClick = onOpen),
+        Modifier.size(spot.touch.toDp(), ((if (below) spot.height else spot.bar) + spot.reach).toDp())
+            .onCapsuleTouch({ pressed = it; if (it) haptic.performHapticFeedback(HapticFeedbackType.LongPress) }, { open() }, { dismiss() })
+            .semantics {
+                contentDescription = "Tocando ${song.title}. Toque para abrir os controles"
+                role = Role.Button
+                onClick { open(); true }
+            },
+        contentAlignment = Alignment.TopCenter,
     ) {
         Surface(
-            Modifier.padding(top = (spot.center - spot.height / 2).coerceAtLeast(0).toDp()).fillMaxWidth().height(height),
+            Modifier.padding(top = (spot.center - spot.height / 2).coerceAtLeast(0).toDp()).size(spot.width.toDp(), height).graphicsLayer { scaleX = grown; scaleY = grown },
             shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         ) {
             Row(Modifier.padding(start = 5.dp, end = 9.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
@@ -103,6 +148,10 @@ internal fun FloatingCapsule(song: FloatingSong, spot: CapsuleSpot, effects: Boo
                 Equalizer(song.playing && effects, Modifier.width(18.dp).height(height / 2), bars = 4)
             }
         }
+        if (!below) Surface(
+            Modifier.padding(top = spot.bar.toDp() + 5.dp).size(if (pressed) 48.dp else 36.dp, 5.dp).testTag("tracinho"),
+            shape = CircleShape, color = MaterialTheme.colorScheme.primary.copy(alpha = if (pressed) 1f else 0.75f), border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.surface),
+        ) {}
     }
 }
 
@@ -121,13 +170,16 @@ internal fun FloatingCard(song: FloatingSong, player: Player, width: Int, onClos
     val duration = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0
     val appear = remember { Animatable(0f) }
     LaunchedEffect(Unit) { appear.animateTo(1f, tween(180)) }
+    // O cartão abre embaixo do dedo: o segundo de dois toques seguidos na cápsula não pode abrir o app.
+    var ready by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { delay(400); ready = true }
     val scheme = MaterialTheme.colorScheme
     Surface(
         Modifier.width(width.dp).graphicsLayer { alpha = appear.value; scaleX = 0.9f + 0.1f * appear.value; scaleY = scaleX }.onSwipeUp(onClose),
         shape = RoundedCornerShape(26.dp), color = scheme.surfaceContainerHigh, contentColor = scheme.onSurface, border = BorderStroke(1.dp, scheme.outlineVariant),
     ) {
         Column(Modifier.padding(16.dp)) {
-            Row(Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClickLabel = "Abrir o AdrielMusic", onClick = onOpenApp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClickLabel = "Abrir o AdrielMusic") { if (ready) onOpenApp() }, verticalAlignment = Alignment.CenterVertically) {
                 Artwork(song.artworkPath, song.title, Modifier.size(56.dp), RoundedCornerShape(10.dp))
                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                     Text(song.title, Modifier.basicMarquee(), maxLines = 1, style = MaterialTheme.typography.titleMedium)

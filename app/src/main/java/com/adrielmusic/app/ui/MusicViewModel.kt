@@ -232,10 +232,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     suspend fun translateLyrics(song: Song, lyrics: Lyrics, allowDownload: Boolean): LyricsTranslation = app.lyrics.translate(song, lyrics, allowDownload)
 
     /** Fica só a cópia escolhida, que herda playlists, favorito e audições das outras. */
-    fun keepOnly(keep: Song, copies: List<Song>) {
+    /** De cada grupo, fica a primeira e saem as outras. */
+    fun keepOnly(groups: List<Pair<Song, List<Song>>>) {
+        val copies = groups.flatMap { it.second }
         player.forget(copies.map { it.id }.toSet())
         app.scope.launch {
-            repository.dao.mergeInto(keep, copies)
+            groups.forEach { (keep, others) -> repository.dao.mergeInto(keep, others) }
             forgetKaraoke(copies)
             repository.removeSongs(copies)
             say(if (copies.size == 1) "Uma cópia saiu da biblioteca e não volta nas buscas." else "${copies.size} cópias saíram da biblioteca e não voltam nas buscas.")

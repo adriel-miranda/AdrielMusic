@@ -193,18 +193,24 @@ private fun params(spot: CapsuleSpot) = WindowManager.LayoutParams(
 /**
  * O lugar da cápsula, em pixels: [width] por [height], com o centro em [center]. [top] é onde a janela começa e
  * [bar], onde a barra de status termina. O Android entrega à barra os toques feitos sobre ela; por isso a janela
- * continua por [reach] abaixo da barra, sem desenhar nada, para receber o toque que abre os controles.
+ * continua por [reach] abaixo da barra, para receber o toque que abre os controles. A área de toque tem [touch] de
+ * largura, mais que a cápsula, para caber um dedo sem mira.
  */
-internal data class CapsuleSpot(val top: Int, val bar: Int, val width: Int, val height: Int, val center: Int, val reach: Int)
+internal data class CapsuleSpot(val top: Int, val bar: Int, val width: Int, val height: Int, val center: Int, val reach: Int, val touch: Int)
+
+/** Um dedo precisa de uns 48 dp; com menos altura que isso, a faixa não tira dos outros apps os botões do alto. */
+private const val REACH_DP = 36
+private const val TOUCH_DP = 152
 
 /** [camera] é o recorte da tela que fica no meio do alto, se houver: a capa e as barrinhas ficam dos lados dele. */
 internal fun capsuleSpot(bar: Int, density: Float, camera: Rect?): CapsuleSpot {
     fun dp(value: Int) = (value * density).toInt()
     // Um recorte largo ocupa o espaço dos ícones, e uma barra muito baixa não comporta a cápsula: aí ela fica logo abaixo.
-    if (bar < dp(20) || camera != null && camera.width() > dp(60)) return CapsuleSpot(bar, bar, dp(104), dp(34), dp(17), 0)
+    if (bar < dp(20) || camera != null && camera.width() > dp(60)) return CapsuleSpot(bar, bar, dp(104), dp(34), dp(17), dp(16), dp(TOUCH_DP))
     val height = (bar - dp(6)).coerceAtMost(dp(30))
     val center = (camera?.centerY() ?: (bar / 2)).coerceIn(height / 2, bar - height / 2)
-    return CapsuleSpot(0, bar, maxOf(dp(74), (camera?.width() ?: 0) + dp(54)), height, center, dp(14))
+    val width = maxOf(dp(74), (camera?.width() ?: 0) + dp(54))
+    return CapsuleSpot(0, bar, width, height, center, dp(REACH_DP), maxOf(dp(TOUCH_DP), width))
 }
 
 private fun capsuleSpot(context: Context): CapsuleSpot {

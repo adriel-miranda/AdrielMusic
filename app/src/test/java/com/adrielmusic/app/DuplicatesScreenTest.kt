@@ -36,7 +36,7 @@ class DuplicatesScreenTest {
     @Test fun `a tela espera saber antes de sugerir`() {
         val answer = CompletableDeferred<Unit>()
         var kept: Long? = null
-        rule.setContent { DuplicatesScreen(songs, emptySet(), {}, {}, { keep, _ -> kept = keep.id }) { name -> answer.await(); if (name == "Lia") both else ArtistFound(false, false) } }
+        rule.setContent { DuplicatesScreen(songs, emptySet(), {}, {}, { groups -> kept = groups.single().first.id }) { name -> answer.await(); if (name == "Lia") both else ArtistFound(false, false) } }
         fun appears(text: String) = rule.waitUntil(5_000) { runCatching { rule.onNodeWithText(text, useUnmergedTree = true).assertExists() }.isSuccess }
         appears("Conferindo o artista…")
         rule.onNodeWithText("Conferindo o artista…").assertIsNotEnabled()
@@ -45,5 +45,19 @@ class DuplicatesScreenTest {
         rule.onNodeWithText("Remover a outra").performClick()
         rule.onNodeWithText("Remover").performClick()
         assertEquals(2L, kept)
+    }
+
+    @Test fun `remove todas de uma vez, respeitando as escolhas`() {
+        val more = songs + listOf(3L, 4L, 5L).map { song(it, "Zeca", it.toInt()).copy(title = "Trem") } + song(6, "Zeca", 1).copy(title = "Única")
+        var kept: List<Pair<Long, Set<Long>>>? = null
+        rule.setContent { DuplicatesScreen(more, emptySet(), {}, {}, { groups -> kept = groups.map { (keep, others) -> keep.id to others.map { it.id }.toSet() } }) { name -> if (name == "Lia") both else ArtistFound(false, false) } }
+        val button = "Remover todas as repetidas (3)"
+        rule.waitUntil(5_000) { runCatching { rule.onNodeWithText(button).assertExists() }.isSuccess }
+        rule.onNodeWithText("3.mp3").performClick()
+        rule.onNodeWithText(button).performClick()
+        rule.onNodeWithText("Remover 3 cópias?").assertExists()
+        assertEquals("nada sai antes de confirmar", null, kept)
+        rule.onNodeWithText("Remover").performClick()
+        assertEquals(listOf(2L to setOf(1L), 3L to setOf(4L, 5L)), kept)
     }
 }
