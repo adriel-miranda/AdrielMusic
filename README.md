@@ -1,7 +1,7 @@
 # Downloads do AdrielMusic
 
-`AdrielMusic-Windows-1.4.0.exe`: programa para Windows 10 ou 11 (64 bits). Como usar: [Ouvir no computador](https://github.com/adriel-miranda/AdrielMusic#ouvir-no-computador).
+`AdrielMusic-Windows-1.5.0.exe`: programa para Windows 10 ou 11 (64 bits). Como usar: [Ouvir no computador](https://github.com/adriel-miranda/AdrielMusic#ouvir-no-computador).
 
-SHA-256: `bf884aabc9569ac056c8d89000fb2a19be24d6c56eb1b220b493b6473a58e077`
+SHA-256: `89abad4681d7a0bb83b205c55e4274c04b6541b298d5e511ea59043be5ed5a8c`
 
-As versões anteriores, 1.2.0, 1.2.1 e 1.3.0, continuam nesta pasta.
+As versões anteriores, 1.2.0, 1.2.1, 1.3.0 e 1.4.0, continuam nesta pasta.
