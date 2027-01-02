@@ -1,5 +1,7 @@
 package com.adrielmusic.app.ui
 
+import com.adrielmusic.app.drive.isAway
+import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -172,6 +174,7 @@ fun SongRow(
                         tint = MaterialTheme.colorScheme.primary,
                     )
                 }
+                if (song.isAway) Icon(Icons.Rounded.Cloud, "No Google Drive", Modifier.padding(end = 5.dp).size(13.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(
                     if (available) song.displayArtist else "Arquivo não encontrado · ${song.displayArtist}", maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,

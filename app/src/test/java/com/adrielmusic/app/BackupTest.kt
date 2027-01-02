@@ -3,6 +3,8 @@ package com.adrielmusic.app
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.adrielmusic.app.data.ArtistOrigin
+import com.adrielmusic.app.data.BandMember
 import com.adrielmusic.app.data.Goals
 import com.adrielmusic.app.data.AvatarStage
 import com.adrielmusic.app.data.Achievement
@@ -49,6 +51,7 @@ class BackupTest {
         db.dao().saveListen(Listen(1000, "a|1", "Maré", "Lia", art.path, 40_000))
         db.dao().saveLyrics(Lyrics("a|1", "oi", "[00:01.00]oi", 500, "hi"))
         db.dao().ignore(listOf(IgnoredFile("x|9", "X", "Lia", 9, 5)))
+        db.dao().foundOrigin(ArtistOrigin("lia", "PT", "Porto", ArtistOrigin.FORMED, 7), listOf(BandMember("lia", "Rui", "BR", "Recife", ArtistOrigin.BORN, "baixo", true, 1)))
         db to inside
     }
 
@@ -68,6 +71,8 @@ class BackupTest {
         val new = database()
         val read = read(bytes)
         new.dao().restore(read.data)
+        assertEquals(old.dao().origins(), new.dao().origins())
+        assertEquals(old.dao().bandMembers(), new.dao().bandMembers())
         val songs = new.dao().allSongs().associateBy { it.fileKey }
         assertEquals("Maré", songs["a|1"]!!.title)
         assertTrue(songs["a|1"]!!.isFavorite)

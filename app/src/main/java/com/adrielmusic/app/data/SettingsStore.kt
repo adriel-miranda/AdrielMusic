@@ -34,6 +34,7 @@ data class Settings(
     val hearGenres: Boolean = true,
     /** Procura a letra de cada música para saber em que idioma ela é cantada. */
     val findLanguages: Boolean = true,
+    val findCountries: Boolean = true,
     /** A IA ouve as que ficaram sem idioma. */
     val hearLanguages: Boolean = true,
     /** Procura sozinho a letra de toda a biblioteca. */
@@ -57,6 +58,21 @@ data class Settings(
     val karaokeVoice: VoiceMode = VoiceMode.OFF,
     /** Mini player por cima dos outros apps. Também depende da autorização do Android. */
     val floatingPlayer: Boolean = false,
+    /** O verso de agora nos controles que a cápsula abre. */
+    val capsuleLyrics: Boolean = true,
+    /** Pasta da cópia automática; vazia = desligada. */
+    val autoBackupFolder: String = "",
+    val autoBackupAt: Long = 0,
+    /** A última tentativa não conseguiu gravar na pasta. */
+    val autoBackupFailed: Boolean = false,
+    /** A conta do Google Drive em uso; vazia = sem Drive. */
+    val driveAccount: String = "",
+    /** Manda as músicas para o Drive, e as novas também, no Wi-Fi. */
+    val driveUpload: Boolean = false,
+    /** Toca do Drive também com os dados móveis. */
+    val driveOnMobile: Boolean = true,
+    /** Espaço no celular para as músicas do Drive, em MB. */
+    val driveCacheMb: Int = 1_000,
 )
 
 data class SavedQueue(
@@ -64,6 +80,9 @@ data class SavedQueue(
     /** Ordem de reprodução (posições em [songIds]) do modo aleatório. */
     val order: List<Int> = emptyList(),
 )
+
+/** Dizem respeito a este aparelho: não vão para a cópia nem voltam dela. */
+private val OF_THIS_PHONE = setOf("lastBackupAt", "autoBackupFolder", "autoBackupAt", "autoBackupFailed", "driveAccount", "driveUpload")
 
 /** Preferências e fila de reprodução, guardadas localmente no aparelho. */
 class SettingsStore(context: Context) {
@@ -90,6 +109,7 @@ class SettingsStore(context: Context) {
             putBoolean("findGenres", s.findGenres)
             putBoolean("hearGenres", s.hearGenres)
             putBoolean("findLanguages", s.findLanguages)
+            putBoolean("findCountries", s.findCountries)
             putBoolean("hearLanguages", s.hearLanguages)
             putBoolean("findLyrics", s.findLyrics)
             putBoolean("writeLyrics", s.writeLyrics)
@@ -104,11 +124,19 @@ class SettingsStore(context: Context) {
             putBoolean("tvLayout", s.tvLayout)
             putString("karaokeVoice", s.karaokeVoice.name)
             putBoolean("floatingPlayer", s.floatingPlayer)
+            putBoolean("capsuleLyrics", s.capsuleLyrics)
+            putString("autoBackupFolder", s.autoBackupFolder)
+            putLong("autoBackupAt", s.autoBackupAt)
+            putBoolean("autoBackupFailed", s.autoBackupFailed)
+            putString("driveAccount", s.driveAccount)
+            putBoolean("driveUpload", s.driveUpload)
+            putBoolean("driveOnMobile", s.driveOnMobile)
+            putInt("driveCacheMb", s.driveCacheMb)
         }
         if (!s.rememberQueue) queuePrefs.edit { clear() }
     }
 
-    fun export() = JSONObject().apply { prefs.all.forEach { (key, value) -> if (key != "lastBackupAt") put(key, value) } }
+    fun export() = JSONObject().apply { prefs.all.forEach { (key, value) -> if (key !in OF_THIS_PHONE) put(key, value) } }
 
     /** Aceita só ajustes conhecidos e do tipo certo; o resto da cópia é ignorado. */
     fun import(saved: JSONObject) {
@@ -116,7 +144,7 @@ class SettingsStore(context: Context) {
         val known = prefs.all
         prefs.edit {
             known.forEach { (key, current) ->
-                if (key == "lastBackupAt" || !saved.has(key)) return@forEach
+                if (key in OF_THIS_PHONE || !saved.has(key)) return@forEach
                 when (current) {
                     is Boolean -> putBoolean(key, saved.optBoolean(key, current))
                     is Int -> putInt(key, saved.optInt(key, current))
@@ -148,6 +176,7 @@ class SettingsStore(context: Context) {
             liveLyrics = prefs.getBoolean("liveLyrics", d.liveLyrics),
             findGenres = prefs.getBoolean("findGenres", d.findGenres),
             hearGenres = prefs.getBoolean("hearGenres", d.hearGenres),
+            findCountries = prefs.getBoolean("findCountries", d.findCountries),
             findLanguages = prefs.getBoolean("findLanguages", d.findLanguages),
             hearLanguages = prefs.getBoolean("hearLanguages", d.hearLanguages),
             findLyrics = prefs.getBoolean("findLyrics", d.findLyrics),
@@ -163,6 +192,14 @@ class SettingsStore(context: Context) {
             tvLayout = prefs.getBoolean("tvLayout", d.tvLayout),
             karaokeVoice = enumOr("karaokeVoice", d.karaokeVoice),
             floatingPlayer = prefs.getBoolean("floatingPlayer", d.floatingPlayer),
+            capsuleLyrics = prefs.getBoolean("capsuleLyrics", d.capsuleLyrics),
+            autoBackupFolder = prefs.getString("autoBackupFolder", "").orEmpty(),
+            autoBackupAt = prefs.getLong("autoBackupAt", 0),
+            autoBackupFailed = prefs.getBoolean("autoBackupFailed", false),
+            driveAccount = prefs.getString("driveAccount", "").orEmpty(),
+            driveUpload = prefs.getBoolean("driveUpload", false),
+            driveOnMobile = prefs.getBoolean("driveOnMobile", d.driveOnMobile),
+            driveCacheMb = prefs.getInt("driveCacheMb", d.driveCacheMb).coerceIn(200, 50_000),
         )
     }
 

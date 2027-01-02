@@ -7,7 +7,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import com.adrielmusic.app.tv.TvScreen
 import com.adrielmusic.app.tv.TvOutput
+import android.app.SearchManager
 import android.content.Intent
+import android.provider.MediaStore
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -42,7 +44,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         showPlayer = savedInstanceState?.getBoolean(EXTRA_OPEN_PLAYER) ?: intent.getBooleanExtra(EXTRA_OPEN_PLAYER, false)
-        if (savedInstanceState == null) sharedLink = intent.sharedText()
+        if (savedInstanceState == null) { sharedLink = intent.sharedText(); intent.playRequested() }
         tv = TvOutput(this, ::onTvChanged) { TvScreen(vm) }
         lifecycleScope.launch { vm.settings.map { it.tvLayout }.distinctUntilChanged().collect { tv.enabled = it } }
         setContent {
@@ -68,6 +70,11 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         if (intent.getBooleanExtra(EXTRA_OPEN_PLAYER, false)) showPlayer = true
         intent.sharedText()?.let { sharedLink = it }
+        intent.playRequested()
+    }
+
+    private fun Intent.playRequested() {
+        if (action == MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH) vm.playRequest(getStringExtra(SearchManager.QUERY).orEmpty().take(200))
     }
 
     private fun Intent.sharedText(): String? {

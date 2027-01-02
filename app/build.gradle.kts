@@ -19,8 +19,8 @@ android {
         applicationId = "com.adrielmusic.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 26
-        versionName = "2.20.0"
+        versionCode = 27
+        versionName = "2.21.0"
     }
 
     signingConfigs {
@@ -78,6 +78,7 @@ dependencies {
     implementation(libs.compress)
     implementation(libs.mlkit.translate)
     implementation(libs.mlkit.language)
+    implementation(libs.google.auth)
 
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)

@@ -109,7 +109,15 @@ import com.adrielmusic.app.ui.screens.StatsActions
 import com.adrielmusic.app.ui.screens.StatsDetail
 import com.adrielmusic.app.ui.screens.StatsDetailScreen
 import com.adrielmusic.app.ui.screens.StatsScreen
+import com.adrielmusic.app.data.Mix
 import com.adrielmusic.app.data.Span
+import com.adrielmusic.app.data.comparable
+import com.adrielmusic.app.ui.screens.BandMembers
+import com.adrielmusic.app.ui.screens.CountryScreen
+import com.adrielmusic.app.ui.screens.DriveScreen
+import com.adrielmusic.app.ui.screens.MixScreen
+import com.adrielmusic.app.ui.screens.TidyScreen
+import androidx.compose.runtime.produceState
 import com.adrielmusic.app.data.mainArtist
 import com.adrielmusic.app.data.songsWithArtist
 import java.time.LocalDate
@@ -178,6 +186,9 @@ fun AppRoot(
     var choosingLanguage by remember { mutableStateOf<List<Song>?>(null) }
     var showTv by rememberSaveable { mutableStateOf(false) }
     val tvName by vm.tvName.collectAsStateWithLifecycle()
+    val bandMembers by vm.bandMembers.collectAsStateWithLifecycle()
+    val world by vm.world.collectAsStateWithLifecycle()
+    val mixes by vm.mixes.collectAsStateWithLifecycle()
     val goals by vm.goals.collectAsStateWithLifecycle()
     val backupWork by vm.backupWork.collectAsStateWithLifecycle()
     val restored by vm.restored.collectAsStateWithLifecycle()
@@ -243,13 +254,37 @@ fun AppRoot(
                         library, playlists, listening, goals, settings.monthGoal, { nav.navigate("goals") }, actions(), importActions.scanDevice, importActions.pickFiles, { showImport = true },
                         { nav.openTab(Tab.STATS) }, { openStats(Span.MONTH, it, StatsDetail.SONGS) }, { nav.navigate("year/$it") }, ::playTop, { nav.navigate("search") }, { nav.navigate("settings") }, vm.player::togglePlay, { nav.navigate("favorites") },
                         ::openLibrary, { nav.openTab(Tab.PLAYLISTS) }, { nav.navigate("playlist/$it") }, { openArtist(it.name) }, { openAlbum(it.key) },
+                        mixes, { nav.navigate("mix?id=${Uri.encode(it.id)}") },
                     )
                 }
+                composable("mix?id={id}", listOf(navArgument("id") { type = NavType.StringType; defaultValue = "" })) { entry ->
+                    val id = entry.arguments?.getString("id").orEmpty()
+                    // À meia-noite, ou ao ouvir uma esquecida, a lista muda; a aberta continua como estava.
+                    var mix by remember(id) { mutableStateOf<Mix?>(null) }
+                    if (mix == null) mix = mixes.firstOrNull { it.id == id }
+                    mix?.let { MixScreen(it, library, actions(), nav::navigateUp) { name, songs -> vm.createPlaylist(name, songs) {} } }
+                }
+                composable("similar/{id}", listOf(navArgument("id") { type = NavType.LongType })) { entry ->
+                    library.byId[entry.arguments?.getLong("id")]?.let { song ->
+                        val mix by produceState<Mix?>(null, song.id) { value = Mix("", "Parecidas com “${song.title}”", "Pelo gênero, artista, idioma e o que você ouve junto", vm.similar(song)) }
+                        mix?.let { MixScreen(it, library, actions(), nav::navigateUp) { name, songs -> vm.createPlaylist(name, songs) {} } }
+                    }
+                }
+                composable("tidy") {
+                    val tidying by vm.tidying.collectAsStateWithLifecycle()
+                    LaunchedEffect(Unit) { vm.lookForMessyNames() }
+                    TidyScreen(tidying, nav::navigateUp, vm::tidy)
+                }
+                composable("country?code={code}", listOf(navArgument("code") { type = NavType.StringType; defaultValue = "" })) { entry ->
+                    CountryScreen(entry.arguments?.getString("code").orEmpty(), world, bandMembers, nav::navigateUp, ::openArtist, vm::artistPage, vm::artistPhoto, vm::chooseCountry)
+                }
+                composable("drive") { DriveScreen(vm, library, settings, nav::navigateUp) }
                 composable(Tab.LIBRARY.route) {
                     LibraryScreen(
                         library, playlists, libraryFilter, settings.sort, actions(), { libraryFilter = it }, { s -> vm.updateSettings { it.copy(sort = s) } },
                         importActions.scanDevice, importActions.pickFiles, { showImport = true }, { nav.navigate("search") },
                         { newPlaylistWith = emptyList() }, { nav.navigate("playlist/$it") }, { openArtist(it.name) }, { openAlbum(it.key) }, { openGenre(it.name) }, { openLanguage(it.tag) },
+                        world, settings.findCountries, { nav.navigate("country?code=$it") },
                     )
                 }
                 composable(Tab.PLAYLISTS.route) {
@@ -281,11 +316,11 @@ fun AppRoot(
                     SettingsScreen(
                         settings, library.songs.size, library.songs.count { it.isOnlyCopy }, vm::updateSettings, importActions.pickFiles,
                         importActions.scanDevice, { vm.findMissing { missing = it } }, { vm.clearLibrary(library.songs) }, vm::clearListening,
-                        { showEqualizer = true }, { nav.navigate("duplicates") }, removedFiles.size, { nav.navigate("removed") }, { nav.navigate("backup") }, { showTv = true }, computersOn, { nav.navigate("computer") }, karaokeReady.size, karaokeReady.values.sum(), vm.karaoke::deleteAll, speechBytes, vm.verseTiming::deletePacks, { vm.say("Este celular não permite janelas sobre outros apps.") }, nav::navigateUp,
+                        { showEqualizer = true }, { nav.navigate("duplicates") }, removedFiles.size, { nav.navigate("removed") }, { nav.navigate("backup") }, { nav.navigate("tidy") }, { nav.navigate("drive") }, { showTv = true }, computersOn, { nav.navigate("computer") }, karaokeReady.size, karaokeReady.values.sum(), vm.karaoke::deleteAll, speechBytes, vm.verseTiming::deletePacks, { vm.say("Este celular não permite janelas sobre outros apps.") }, nav::navigateUp,
                     )
                 }
                 composable("backup") {
-                    BackupScreen(settings.lastBackupAt, vm::songsInsideApp, vm::say, nav::navigateUp, vm::saveBackup, vm::restoreBackup)
+                    BackupScreen(settings.lastBackupAt, vm::songsInsideApp, vm::say, nav::navigateUp, vm::saveBackup, vm::restoreBackup, settings, vm::chooseBackupFolder, vm::stopAutoBackup, vm::autoBackupNow)
                 }
                 composable("computer") {
                     ComputerScreen(vm.computers, vm::listenOnComputer, nav::navigateUp)
@@ -305,7 +340,7 @@ fun AppRoot(
                 }
                 composable("removed") { RemovedScreen(removedFiles, nav::navigateUp, vm::bringBack) }
                 composable("search") {
-                    SearchScreen(library, actions(), nav::navigateUp, { openArtist(it.name) }, { openAlbum(it.key) }, { openGenre(it.name) }, { openLanguage(it.tag) }, ::openOnline, ::openWeb, { spotifyAddress = it })
+                    SearchScreen(library, actions(), nav::navigateUp, { openArtist(it.name) }, { openAlbum(it.key) }, { openGenre(it.name) }, { openLanguage(it.tag) }, ::openOnline, ::openWeb, { spotifyAddress = it }, vm::lyricsIndex)
                 }
                 composable("online?q={q}", listOf(navArgument("q") { type = NavType.StringType; defaultValue = "" })) { entry ->
                     OnlineScreen(entry.arguments?.getString("q").orEmpty(), vm, library, downloads, nav::navigateUp, ::openWeb)
@@ -358,7 +393,7 @@ fun AppRoot(
                         artist?.displayName ?: name, songCount(songs.size) + if (shared.isNotEmpty() && own.isNotEmpty()) "\n${shared.size} com outros artistas" else "",
                         cover, Icons.Rounded.Person, songs, actions(), nav::navigateUp, roundArt = true,
                         photo = if (name.isBlank()) null else ({ ArtistPicture(artist?.displayName ?: name, photo, online, cover, it) }), photoCredit = (photo as? PhotoState.Found)?.photo?.credit.orEmpty(),
-                        about = if (name.isBlank()) null else ({ ArtistAbout(name, page) { page = ArtistPage.Loading; tries++ } }),
+                        about = if (name.isBlank()) null else ({ Column { ArtistAbout(name, page) { page = ArtistPage.Loading; tries++ }; BandMembers(bandMembers[comparable(name)].orEmpty()) } }),
                     )
                 }
                 composable("genre?name={name}", listOf(navArgument("name") { type = NavType.StringType; defaultValue = "" })) { entry ->
@@ -446,7 +481,7 @@ fun AppRoot(
             target.copy(song = library.byId[target.song.id] ?: target.song), vm, { menu = null }, { choosePlaylistFor = listOf(it) },
             { setShowPlayer(false); openArtistOf(it) }, { setShowPlayer(false); openAlbum(it.albumKey) }, { removing = listOf(it) },
             ::share, { showSleep = true }, { showEqualizer = true }, { editingSong = it.id }, { choosingGenre = listOf(it) }, { choosingLanguage = listOf(it) },
-            { if (it.id in missingIds) unavailable = it else { setShowPlayer(false); nav.navigate("trim/${it.id}") } }, { showTv = true },
+            { if (it.id in missingIds) unavailable = it else { setShowPlayer(false); nav.navigate("trim/${it.id}") } }, { showTv = true }, { setShowPlayer(false); nav.navigate("similar/${it.id}") },
         )
     }
     sharing?.let {

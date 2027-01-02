@@ -147,6 +147,55 @@ interface MusicDao {
     @Query("DELETE FROM ignored_files WHERE fileKey = :key")
     suspend fun stopIgnoring(key: String)
 
+    @Query("SELECT * FROM artist_origins")
+    suspend fun origins(): List<ArtistOrigin>
+
+    @Query("SELECT * FROM artist_origins")
+    fun observeOrigins(): Flow<List<ArtistOrigin>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun saveOrigins(origins: List<ArtistOrigin>)
+
+    @Query("SELECT * FROM artist_origins WHERE name = :name")
+    suspend fun origin(name: String): ArtistOrigin?
+
+    @Query("SELECT * FROM band_members ORDER BY band, position")
+    suspend fun bandMembers(): List<BandMember>
+
+    @Query("SELECT * FROM band_members ORDER BY band, position")
+    fun observeBandMembers(): Flow<List<BandMember>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun saveBandMembers(members: List<BandMember>)
+
+    @Query("DELETE FROM band_members WHERE band = :band")
+    suspend fun clearBandMembers(band: String)
+
+    /** O que a pessoa escolheu não muda sozinho. */
+    @Transaction
+    suspend fun foundOrigin(origin: ArtistOrigin, members: List<BandMember> = emptyList()) {
+        if (members.isNotEmpty()) { clearBandMembers(origin.name); saveBandMembers(members) }
+        if (origin(origin.name)?.kind != ArtistOrigin.CHOSEN) saveOrigins(listOf(origin))
+    }
+
+    @Query("SELECT * FROM drive_files")
+    suspend fun driveFiles(): List<DriveFile>
+
+    @Query("SELECT * FROM drive_files")
+    fun observeDriveFiles(): Flow<List<DriveFile>>
+
+    @Query("SELECT * FROM drive_files WHERE fileKey = :key")
+    suspend fun driveFile(key: String): DriveFile?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun saveDriveFiles(files: List<DriveFile>)
+
+    @Query("DELETE FROM drive_files")
+    suspend fun forgetDriveFiles()
+
+    @Transaction
+    suspend fun replaceDriveFiles(files: List<DriveFile>) { forgetDriveFiles(); saveDriveFiles(files) }
+
     @Query("SELECT fileKey FROM ignored_files")
     suspend fun ignoredKeys(): List<String>
 
@@ -254,6 +303,7 @@ interface MusicDao {
         addListens(backup.listens)
         addLyrics(backup.lyrics)
         addLoudness(backup.loudness)
+        backup.origins.forEach { if (it.kind == ArtistOrigin.CHOSEN || origin(it.name)?.country.isNullOrEmpty()) foundOrigin(it, backup.members.filter { m -> m.band == it.name }) }
     }
 
     @Query("SELECT lufs FROM loudness WHERE fileKey = :fileKey")
@@ -381,6 +431,13 @@ interface MusicDao {
     }
 }
 
+/**
+ * Uma música guardada na pasta do app no Google Drive. Os textos bastam para ela voltar à biblioteca sem baixar o arquivo,
+ * por exemplo em um celular novo.
+ */
+@Entity(tableName = "drive_files")
+data class DriveFile(@PrimaryKey val fileKey: String, val driveId: String, val size: Long, val extension: String, val title: String, val artist: String, val album: String, val durationMs: Long)
+
 /** Volume percebido da música, medido uma única vez. */
 @Entity(tableName = "loudness")
 data class SongLoudness(@PrimaryKey val fileKey: String, val lufs: Float)
@@ -428,7 +485,7 @@ val Song.askedLyrics get() = "$title\n$artist"
 /** O que já se sabe da letra de cada música, sem trazer os versos. */
 data class LyricsKind(val fileKey: String, val rule: Int)
 
-@Database(entities = [Song::class, Playlist::class, PlaylistSong::class, IgnoredFile::class, Listen::class, ListEntry::class, Lyrics::class, LyricsTry::class, SongLoudness::class], version = 12)
+@Database(entities = [Song::class, Playlist::class, PlaylistSong::class, IgnoredFile::class, Listen::class, ListEntry::class, Lyrics::class, LyricsTry::class, SongLoudness::class, DriveFile::class, ArtistOrigin::class, BandMember::class], version = 13)
 abstract class MusicDatabase : RoomDatabase() {
     abstract fun dao(): MusicDao
 }
@@ -530,5 +587,14 @@ val MIGRATION_11_12 = object : Migration(11, 12) {
         db.execSQL("UPDATE songs SET genreState = 1 WHERE genreState = 2 AND (genre = '' OR genreHint = 1)")
         db.execSQL("UPDATE songs SET languageState = 1 WHERE languageState = -1")
         db.execSQL("CREATE TABLE IF NOT EXISTS lyrics_tries (fileKey TEXT NOT NULL, asked TEXT NOT NULL, searchedAt INTEGER NOT NULL, heard INTEGER NOT NULL, PRIMARY KEY(fileKey))")
+    }
+}
+
+/** 2.20 → 2.21: músicas guardadas no Google Drive. */
+val MIGRATION_12_13 = object : Migration(12, 13) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS drive_files (fileKey TEXT NOT NULL, driveId TEXT NOT NULL, size INTEGER NOT NULL, extension TEXT NOT NULL, title TEXT NOT NULL, artist TEXT NOT NULL, album TEXT NOT NULL, durationMs INTEGER NOT NULL, PRIMARY KEY(fileKey))")
+        db.execSQL("CREATE TABLE IF NOT EXISTS artist_origins (name TEXT NOT NULL, country TEXT NOT NULL, place TEXT NOT NULL, kind INTEGER NOT NULL, checkedAt INTEGER NOT NULL, PRIMARY KEY(name))")
+        db.execSQL("CREATE TABLE IF NOT EXISTS band_members (band TEXT NOT NULL, name TEXT NOT NULL, country TEXT NOT NULL, place TEXT NOT NULL, kind INTEGER NOT NULL, roles TEXT NOT NULL, isFormer INTEGER NOT NULL, position INTEGER NOT NULL, PRIMARY KEY(band, name))")
     }
 }

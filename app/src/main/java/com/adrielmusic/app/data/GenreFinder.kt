@@ -1,5 +1,6 @@
 package com.adrielmusic.app.data
 
+import com.adrielmusic.app.drive.isAway
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -155,7 +156,7 @@ class GenreFinder(
     suspend fun listen() = listening.withLock {
         withContext(Dispatchers.IO) {
             val songs = dao.allSongs().filter { song ->
-                song.genre.isEmpty() && song.genreHint == GenreHint.NONE && song.id !in unreadable &&
+                song.genre.isEmpty() && song.genreHint == GenreHint.NONE && !song.isAway && song.id !in unreadable &&
                     (song.genreState == GenreState.AUTO || song.genreState == GenreState.SEARCH && song.id in tried)
             }
             if (songs.isEmpty() || broken || !canListen()) return@withContext

@@ -58,6 +58,11 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
             </intent-filter>
+            <!-- "Toque Numb no AdrielMusic", pelo assistente -->
+            <intent-filter>
+                <action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
         </activity>
 
         <service
@@ -66,9 +71,15 @@
             android:foregroundServiceType="mediaPlayback"
             tools:ignore="ExportedService">
             <intent-filter>
+                <action android:name="androidx.media3.session.MediaLibraryService" />
                 <action android:name="androidx.media3.session.MediaSessionService" />
+                <!-- Android Auto e a retomada depois de reiniciar o celular -->
+                <action android:name="android.media.browse.MediaBrowserService" />
             </intent-filter>
         </service>
+
+        <!-- Cópia de segurança semanal, só se a pessoa escolher uma pasta. Apenas o Android pode chamar -->
+        <service android:name=".data.AutoBackupJob" android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <service android:name=".pc.ComputerService" android:exported="false" android:foregroundServiceType="connectedDevice" />
 
@@ -94,6 +105,13 @@
             android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/cartoes" />
         </provider>
+
+        <!-- As músicas do Google Drive, lidas só por este app -->
+        <provider android:name=".drive.DriveProvider" android:authorities="${applicationId}.drive" android:exported="false" />
+        <!-- As capas na tela do carro: só leitura -->
+        <provider android:name=".playback.CoverProvider" android:authorities="${applicationId}.capas" android:exported="true" tools:ignore="ExportedContentProvider" />
+
+        <meta-data android:name="com.google.android.gms.car.application" android:resource="@xml/automotive_app_desc" />
         <meta-data android:name="android.webkit.WebView.MetricsOptOut" android:value="true" />
     </application>
 </manifest>

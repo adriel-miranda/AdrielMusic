@@ -5,6 +5,7 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import com.adrielmusic.app.drive.isInDrive
 
 /** Uma música da biblioteca. Textos vazios significam "informação não disponível no arquivo". */
 @Entity(tableName = "songs", indices = [Index(value = ["fileKey"], unique = true)])
@@ -43,7 +44,7 @@ data class Song(
     val isFavorite get() = favoritedAt > 0
     val displayArtist get() = artist.ifBlank { UNKNOWN_ARTIST }
     /** Baixada por dentro do app: o único arquivo é o que está no app. */
-    val isOnlyCopy get() = fileKey.startsWith("download|")
+    val isOnlyCopy get() = fileKey.startsWith("download|") && !isInDrive
     val displayAlbum get() = album.ifBlank { UNKNOWN_ALBUM }
 }
 

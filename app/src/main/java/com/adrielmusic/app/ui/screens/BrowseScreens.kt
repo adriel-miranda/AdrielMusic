@@ -124,6 +124,14 @@ import com.adrielmusic.app.ui.Wordmark
 import com.adrielmusic.app.ui.albumKeyOrTitle
 import com.adrielmusic.app.ui.searchable
 import com.adrielmusic.app.data.Genre
+import com.adrielmusic.app.data.LyricsIndex
+import com.adrielmusic.app.data.Mix
+import com.adrielmusic.app.data.WorldArtists
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import com.adrielmusic.app.data.Language
 import com.adrielmusic.app.data.genreWords
 import com.adrielmusic.app.data.languageName
@@ -164,6 +172,7 @@ fun HomeScreen(
     onScan: () -> Unit, onPickFiles: () -> Unit, onImport: () -> Unit, onStats: () -> Unit, onTopSongs: (LocalDate) -> Unit, onYear: (Int) -> Unit, onPlayTop: (List<TopSong>, Int) -> Unit,
     onSearch: () -> Unit, onSettings: () -> Unit, onResume: () -> Unit, onFavorites: () -> Unit, onLibrary: (LibraryFilter) -> Unit,
     onPlaylists: () -> Unit, onPlaylist: (Long) -> Unit, onArtist: (Artist) -> Unit, onAlbum: (Album) -> Unit,
+    mixes: List<Mix> = emptyList(), onMix: (Mix) -> Unit = {},
 ) {
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -194,6 +203,12 @@ fun HomeScreen(
                             actions.play(library.recentlyPlayed, library.recentlyPlayed.indexOf(song))
                         }
                     }
+                }
+            }
+            if (mixes.isNotEmpty()) {
+                item { SectionTitle("Feitas para você") }
+                item {
+                    Shelf(mixes, { it.id }) { m -> Cover(m.artworkPath, m.name, m.name, songCount(m.songs.size), Modifier.width(138.dp), Icons.Rounded.AutoAwesome) { onMix(m) } }
                 }
             }
             // Em dezembro e janeiro, a retrospectiva do ano ganha destaque.
@@ -365,7 +380,7 @@ private fun Cover(
 // ---- Biblioteca ---------------------------------------------------------------------------------
 
 enum class LibraryFilter(val label: String) {
-    SONGS("Músicas"), PLAYLISTS("Playlists"), ARTISTS("Artistas"), ALBUMS("Álbuns"), GENRES("Gêneros"), LANGUAGES("Idiomas"), FAVORITES("Favoritas"), RECENT("Recentes")
+    SONGS("Músicas"), PLAYLISTS("Playlists"), ARTISTS("Artistas"), ALBUMS("Álbuns"), GENRES("Gêneros"), LANGUAGES("Idiomas"), COUNTRIES("Países"), FAVORITES("Favoritas"), RECENT("Recentes")
 }
 
 @Composable
@@ -373,6 +388,7 @@ fun LibraryScreen(
     library: Library, playlists: List<PlaylistSummary>, filter: LibraryFilter, sort: SongSort, actions: SongActions,
     onFilter: (LibraryFilter) -> Unit, onSort: (SongSort) -> Unit, onScan: () -> Unit, onPickFiles: () -> Unit, onImport: () -> Unit,
     onSearch: () -> Unit, onCreatePlaylist: () -> Unit, onPlaylist: (Long) -> Unit, onArtist: (Artist) -> Unit, onAlbum: (Album) -> Unit, onGenre: (Genre) -> Unit, onLanguage: (Language) -> Unit,
+    world: WorldArtists = WorldArtists(), findsCountries: Boolean = true, onCountry: (String) -> Unit = {},
 ) {
     Column(Modifier.fillMaxSize()) {
         ScreenBar("Biblioteca") {
@@ -407,6 +423,7 @@ fun LibraryScreen(
             LibraryFilter.GENRES -> CoverGrid(library.genres, { it.name }) {
                 Cover(it.artworkPath, it.displayName, it.displayName, songCount(it.songs.size), icon = Icons.Rounded.Category) { onGenre(it) }
             }
+            LibraryFilter.COUNTRIES -> CountriesPane(world, findsCountries, onCountry)
             LibraryFilter.LANGUAGES -> CoverGrid(library.languages, { it.tag }) {
                 Cover(it.artworkPath, it.name, it.name, songCount(it.songs.size), icon = Icons.Rounded.Language) { onLanguage(it) }
             }
@@ -789,12 +806,13 @@ private fun SearchField(query: String, onChange: (String) -> Unit, hint: String,
 
 // ---- Pesquisa -----------------------------------------------------------------------------------
 
-private enum class SearchFilter(val label: String) { ALL("Tudo"), SONGS("Músicas"), ARTISTS("Artistas"), ALBUMS("Álbuns"), GENRES("Gêneros"), LANGUAGES("Idiomas") }
+private enum class SearchFilter(val label: String) { ALL("Tudo"), SONGS("Músicas"), ARTISTS("Artistas"), ALBUMS("Álbuns"), GENRES("Gêneros"), LANGUAGES("Idiomas"), LYRICS("Letras") }
 
 @Composable
 fun SearchScreen(
     library: Library, actions: SongActions, onBack: () -> Unit, onArtist: (Artist) -> Unit, onAlbum: (Album) -> Unit, onGenre: (Genre) -> Unit, onLanguage: (Language) -> Unit,
     onOnline: (String) -> Unit, onWeb: (String) -> Unit, onSpotify: (String) -> Unit,
+    lyricsIndex: suspend () -> LyricsIndex? = { null },
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf(SearchFilter.ALL) }
@@ -809,6 +827,14 @@ fun SearchScreen(
     val albums = remember(library.albums, query) { if (words.isEmpty()) emptyList() else library.albums.filter { matches("${it.name} ${it.artist}".searchable()) } }
     val genres = remember(library.genres, query) { if (words.isEmpty()) emptyList() else library.genres.filter { it.name.isNotEmpty() && matches(genreWords(it.name).searchable()) } }
     val languages = remember(library.languages, query) { if (words.isEmpty()) emptyList() else library.languages.filter { it.tag.isNotEmpty() && matches(it.name.searchable()) } }
+    val lyrics by produceState<LyricsIndex?>(null) { value = lyricsIndex() }
+    val byKey = remember(library.songs) { library.songs.associateBy { it.fileKey } }
+    // Procurar em todas as letras leva um instante: espera a pessoa parar de digitar.
+    val verses by produceState(emptyList<Pair<Song, String>>(), lyrics, byKey, query) {
+        delay(250)
+        value = withContext(Dispatchers.Default) { lyrics?.find(query)?.mapNotNull { hit -> byKey[hit.fileKey]?.let { it to hit.verse } }?.take(30).orEmpty() }
+    }
+    val showLyrics = filter == SearchFilter.ALL || filter == SearchFilter.LYRICS
     val showLanguages = filter == SearchFilter.ALL || filter == SearchFilter.LANGUAGES
     val showGenres = filter == SearchFilter.ALL || filter == SearchFilter.GENRES
     val showArtists = filter == SearchFilter.ALL || filter == SearchFilter.ARTISTS
@@ -817,13 +843,13 @@ fun SearchScreen(
 
     Column(Modifier.fillMaxSize().imePadding()) {
         ScreenBar("Pesquisar", onBack)
-        SearchField(query, { query = it }, "Música, artista, gênero ou idioma", Modifier.focusRequester(focus))
+        SearchField(query, { query = it }, "Música, artista ou um trecho da letra", Modifier.focusRequester(focus))
         Row(
             Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) { SearchFilter.entries.forEach { FilterChip(it == filter, { filter = it }, { Text(it.label) }) } }
 
-        val nothing = (!showSongs || songs.isEmpty()) && (!showArtists || artists.isEmpty()) && (!showAlbums || albums.isEmpty()) && (!showGenres || genres.isEmpty()) && (!showLanguages || languages.isEmpty())
+        val nothing = (!showSongs || songs.isEmpty()) && (!showArtists || artists.isEmpty()) && (!showAlbums || albums.isEmpty()) && (!showGenres || genres.isEmpty()) && (!showLanguages || languages.isEmpty()) && (!showLyrics || verses.isEmpty())
         when {
             words.isEmpty() -> Column {
                 Text(
@@ -868,11 +894,28 @@ fun SearchScreen(
                     item { SectionTitle("Músicas") }
                     itemsIndexed(songs, key = { _, s -> s.id }) { i, _ -> SongItem(songs, i, actions) }
                 }
+                if (showLyrics && verses.isNotEmpty()) {
+                    item { SectionTitle("Na letra") }
+                    val found = verses.map { it.first }
+                    itemsIndexed(verses, key = { _, v -> "le" + v.first.id }) { i, (song, verse) -> VerseRow(song, verse, { actions.play(found, i) }) { actions.menu(song) } }
+                }
                 item { SectionTitle("Na internet") }
                 item { InternetOptions(query.trim(), onOnline, onWeb, onSpotify) }
             }
         }
     }
+}
+
+@Composable
+private fun VerseRow(song: Song, verse: String, onPlay: () -> Unit, onMenu: () -> Unit) = Row(
+    Modifier.fillMaxWidth().clickable(onClick = onPlay).padding(start = 20.dp, end = 4.dp, top = 7.dp, bottom = 7.dp), verticalAlignment = Alignment.CenterVertically,
+) {
+    Artwork(song.artworkPath, song.albumKeyOrTitle(), Modifier.size(50.dp))
+    Column(Modifier.weight(1f).padding(start = 14.dp)) {
+        Text("“$verse”", maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+        Text("${song.title} · ${song.displayArtist}", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    IconButton(onMenu) { Icon(Icons.Rounded.MoreVert, "Opções de ${song.title}", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
 }
 
 @Composable

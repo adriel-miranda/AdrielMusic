@@ -13,7 +13,7 @@ import java.io.IOException
 import kotlin.math.abs
 
 /** Como a música se chama nas lojas, que é como os acervos de letras a guardam. */
-internal data class OfficialName(val title: String, val artist: String)
+data class OfficialName(val title: String, val artist: String, val album: String = "", val coverUrl: String = "")
 
 /**
  * Arquivos baixados de vídeos trazem nomes como "Rap do Gojo (Jujutsu Kaisen) | Mundo Infinito". A Deezer diz como a
@@ -47,7 +47,8 @@ internal fun pickOfficial(rows: List<JSONObject>, title: String, artist: String,
     val by = comparable(artist)
     class Row(val name: OfficialName, val same: Boolean, val shared: Int, val gap: Long, val known: Boolean)
     val found = rows.mapNotNull { row ->
-        val name = OfficialName(row.optString("title"), row.optJSONObject("artist")?.optString("name").orEmpty())
+        val album = row.optJSONObject("album")
+        val name = OfficialName(row.optString("title"), row.optJSONObject("artist")?.optString("name").orEmpty(), album?.optString("title").orEmpty(), album?.optString("cover_xl").orEmpty())
         val singer = comparable(name.artist)
         if (singer.isEmpty() || name.title.isBlank()) return@mapNotNull null
         val gap = abs(row.optLong("duration") * 1000 - durationMs)

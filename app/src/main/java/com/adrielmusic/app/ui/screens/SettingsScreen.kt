@@ -46,7 +46,7 @@ import com.adrielmusic.app.ui.songCount
 fun SettingsScreen(
     settings: Settings, songTotal: Int, onlyCopies: Int, update: ((Settings) -> Settings) -> Unit,
     onPickFiles: () -> Unit, onScan: () -> Unit, onCheckFiles: () -> Unit, onClearLibrary: () -> Unit, onClearListening: () -> Unit,
-    onEqualizer: () -> Unit, onDuplicates: () -> Unit, removedTotal: Int, onRemoved: () -> Unit, onBackup: () -> Unit, onTv: () -> Unit, computersOn: Boolean, onComputer: () -> Unit,
+    onEqualizer: () -> Unit, onDuplicates: () -> Unit, removedTotal: Int, onRemoved: () -> Unit, onBackup: () -> Unit, onTidy: () -> Unit, onDrive: () -> Unit, onTv: () -> Unit, computersOn: Boolean, onComputer: () -> Unit,
     karaokes: Int, karaokeBytes: Long, onClearKaraokes: () -> Unit, speechBytes: Long, onClearSpeech: () -> Unit, onNoFloating: () -> Unit, onBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -77,6 +77,7 @@ fun SettingsScreen(
                 update { it.copy(floatingPlayer = v) }
                 if (v && !canFloat && !FloatingPlayer.askPermission(context)) onNoFloating()
             }
+            if (floats) Toggle("Letra na cápsula", "Ao tocar nela, os controles mostram o verso que está sendo cantado e a tradução, se estiver ligada na tela da letra", settings.capsuleLyrics) { v -> update { it.copy(capsuleLyrics = v) } }
 
             Group("Reprodução")
             Choice("Velocidade", listOf(0.75f, 1f, 1.25f, 1.5f, 2f), settings.speed, { "${it.toString().removeSuffix(".0").replace('.', ',')}x" }) { v ->
@@ -97,10 +98,13 @@ fun SettingsScreen(
             Toggle("Continuar de onde parou", "Guarda a fila e a posição ao fechar o app", settings.rememberQueue) { v -> update { it.copy(rememberQueue = v) } }
 
             Group("Biblioteca")
-            Action("Cópia de segurança", "Salve ou restaure playlists, favoritas, histórico e ajustes", onBackup)
+            Action("Cópia de segurança", if (settings.autoBackupFolder.isEmpty()) "Salve ou restaure playlists, favoritas, histórico e ajustes" else if (settings.autoBackupFailed) "A cópia automática não conseguiu gravar na pasta. Toque para ver" else "Automática, uma vez por semana", onBackup)
+            Action("Músicas no Google Drive", if (settings.driveAccount.isEmpty()) "Guarde as músicas lá e libere espaço no celular" else "Ligado em ${settings.driveAccount}", onDrive)
+            Action("Arrumar nomes e capas", "Corrige nomes como “fulano - música (clipe oficial)”. Você confere antes", onTidy)
             Toggle("Encontrar músicas novas sozinho", "Ao abrir o app, se a busca no celular já foi permitida", settings.autoScan) { v -> update { it.copy(autoScan = v) } }
             Toggle("Descobrir o gênero pela internet", "Quando o arquivo não informa. O artista é enviado ao MusicBrainz e, se ele não o conhece, o título e o artista à Deezer", settings.findGenres) { v -> update { it.copy(findGenres = v) } }
             Toggle("Descobrir o gênero ouvindo a música", "Uma IA dentro do app dá um palpite nas que continuam sem gênero. Nada é enviado", settings.hearGenres) { v -> update { it.copy(hearGenres = v) } }
+            Toggle("Descobrir o país dos artistas", "Envia só o nome do artista ao MusicBrainz e, se ele não estiver lá, aos acervos de biografias. Aparece em Biblioteca, Países", settings.findCountries) { v -> update { it.copy(findCountries = v) } }
             Toggle("Descobrir o idioma pela letra", "Procura a letra de cada música no LRCLIB, com o título e o artista. A língua é reconhecida no celular", settings.findLanguages) { v -> update { it.copy(findLanguages = v) } }
             Toggle("Descobrir o idioma ouvindo a música", "Uma IA dentro do app ouve as que ficaram sem letra, com o app aberto. Pausa na economia de bateria. Nada é enviado", settings.hearLanguages) { v -> update { it.copy(hearLanguages = v) } }
             Toggle("Colocar a letra sozinho", "Procura a letra de todas as músicas no LRCLIB. Se não achar pelo nome do arquivo, pergunta à Deezer o nome oficial. O título e o artista são enviados", settings.findLyrics) { v -> update { it.copy(findLyrics = v) } }

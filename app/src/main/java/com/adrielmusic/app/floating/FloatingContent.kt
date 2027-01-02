@@ -27,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -43,6 +44,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.C
 import androidx.media3.common.Player
@@ -61,7 +63,7 @@ import kotlinx.coroutines.delay
 import kotlin.math.abs
 
 @Composable
-internal fun FloatingContent(window: FloatingWindow, store: SettingsStore, player: Player, onOpenApp: () -> Unit, onDismiss: () -> Unit) {
+internal fun FloatingContent(window: FloatingWindow, store: SettingsStore, player: Player, followLyrics: suspend () -> Unit, onOpenApp: () -> Unit, onDismiss: () -> Unit) {
     val settings by store.settings.collectAsStateWithLifecycle()
     val configuration = LocalConfiguration.current
     LaunchedEffect(window) { while (true) { window.checkFullScreen(); delay(1_000) } }
@@ -77,9 +79,10 @@ internal fun FloatingContent(window: FloatingWindow, store: SettingsStore, playe
     val width = (LocalContext.current.resources.displayMetrics.let { it.widthPixels / it.density }.toInt() - 32).coerceIn(280, 440)
     val widthPx = with(LocalDensity.current) { width.dp.roundToPx() }
     LaunchedEffect(window.open, widthPx) { window.resize(if (window.open) widthPx else WindowManager.LayoutParams.WRAP_CONTENT) }
+    LaunchedEffect(window.open) { if (window.open) followLyrics() else window.verse = null }
     AdrielMusicTheme(settings.theme, settings.accent) {
         PlayerTheme(song.artworkPath) {
-            if (window.open) FloatingCard(song, player, width, { window.open = false }) { window.open = false; onOpenApp() }
+            if (window.open) FloatingCard(song, player, width, { window.open = false }, window.verse) { window.open = false; onOpenApp() }
             else FloatingCapsule(song, window.spot, settings.visualEffects, { window.open = true }, onDismiss)
         }
     }
@@ -155,15 +158,31 @@ internal fun FloatingCapsule(song: FloatingSong, spot: CapsuleSpot, effects: Boo
     }
 }
 
+/** Uma linha do que está sendo cantado e, embaixo, a tradução. Um verso comprido corre para mostrar o resto. */
+@Composable
+private fun VerseLine(verse: CapsuleVerse?, lines: Int) = Column(Modifier.fillMaxWidth().padding(top = 12.dp).heightIn(min = 24.dp * lines), Arrangement.Center, Alignment.CenterHorizontally) {
+    @Composable fun line(text: String, color: Color) = key(text) {
+        Text(text, Modifier.basicMarquee(initialDelayMillis = 900, velocity = 45.dp), maxLines = 1, style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp), color = color)
+    }
+    if (verse != null) {
+        line(verse.text, MaterialTheme.colorScheme.onSurface)
+        verse.translation?.let { line(it, MaterialTheme.colorScheme.primary) }
+    }
+}
+
 /** Aberto: capa, nome, tempo e controles. Fecha sozinho depois de um tempo sem uso. */
 @Composable
-internal fun FloatingCard(song: FloatingSong, player: Player, width: Int, onClose: () -> Unit, onOpenApp: () -> Unit) {
+internal fun FloatingCard(song: FloatingSong, player: Player, width: Int, onClose: () -> Unit, verse: CapsuleVerse? = null, onOpenApp: () -> Unit) {
     var used by remember { mutableIntStateOf(0) }
     var position by remember { mutableLongStateOf(player.currentPosition) }
     var dragging by remember(song.title, song.artist) { mutableStateOf<Float?>(null) }
+    // O lugar da letra fica reservado entre um verso e outro, para o cartão não mudar de tamanho.
+    var lines by remember(song.title, song.artist) { mutableIntStateOf(0) }
+    LaunchedEffect(verse, song.title, song.artist) { if (verse != null) lines = maxOf(lines, if (verse.translation != null) 2 else 1) }
+    val sings by rememberUpdatedState(lines > 0 && song.playing)
     LaunchedEffect(used) {
-        // Quem está arrastando a posição ainda está usando o cartão.
-        do delay(8_000) while (dragging != null)
+        // Quem está arrastando a posição ou acompanhando a letra ainda está usando o cartão.
+        do delay(8_000) while (dragging != null || sings)
         onClose()
     }
     LaunchedEffect(Unit) { while (true) { position = player.currentPosition; delay(300) } }
@@ -187,6 +206,7 @@ internal fun FloatingCard(song: FloatingSong, player: Player, width: Int, onClos
                 }
                 Image(painterResource(R.drawable.logo_mark), null, Modifier.width(34.dp))
             }
+            if (lines > 0 || verse != null) VerseLine(verse, maxOf(lines, if (verse?.translation != null) 2 else 1))
             Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 val style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
                 val shown = dragging ?: position.toFloat()

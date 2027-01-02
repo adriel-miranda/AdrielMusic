@@ -21,6 +21,32 @@ import androidx.annotation.RequiresApi
 import com.adrielmusic.app.online.LyricsTranslation
 import com.adrielmusic.app.pc.ComputerService
 import android.app.Application
+import android.app.PendingIntent
+import android.content.Intent
+import com.adrielmusic.app.data.ArtistOrigin
+import com.adrielmusic.app.data.BandMember
+import com.adrielmusic.app.data.AutoBackupJob
+import com.adrielmusic.app.data.WorldArtists
+import com.adrielmusic.app.data.comparable
+import com.adrielmusic.app.data.countryName
+import com.adrielmusic.app.data.worldArtists
+import kotlinx.coroutines.flow.conflate
+import com.adrielmusic.app.data.LyricsIndex
+import com.adrielmusic.app.data.Mix
+import com.adrielmusic.app.data.PickedFolder
+import com.adrielmusic.app.data.TidyNames
+import com.adrielmusic.app.data.TidySuggestion
+import com.adrielmusic.app.data.mixes
+import com.adrielmusic.app.data.similarTo
+import com.adrielmusic.app.drive.DriveException
+import com.adrielmusic.app.drive.DriveProblem
+import com.adrielmusic.app.drive.FreePlan
+import com.adrielmusic.app.drive.isAway
+import com.adrielmusic.app.online.downloadBytes
+import com.adrielmusic.app.playback.CarLibrary
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
+import java.io.IOException
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -108,8 +134,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val player = PlayerConnection(application) { id ->
-        val title = library.value.byId[id]?.title
-        say(if (title != null) "Não foi possível tocar “$title”. O arquivo pode ter sido movido ou apagado."
+        val song = library.value.byId[id]
+        val title = song?.title
+        say(if (song?.isAway == true) "“$title” está no Google Drive e não pôde ser baixada agora. Confira a internet."
+            else if (title != null) "Não foi possível tocar “$title”. O arquivo pode ter sido movido ou apagado."
             else "Não foi possível tocar esta música.")
     }
 
@@ -120,6 +148,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     init {
         classifySongs()
         findLanguages()
+        app.origins.watch(app.scope)
         findLyrics()
         // Sempre que a biblioteca muda, as listas incompletas são conferidas de novo.
         viewModelScope.launch {
@@ -291,6 +320,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun scanDevice() = repository.scanDevice {
+        app.scope.launch { drive.sync(asked = true) }
         say(it.describe("Nenhuma música encontrada. Se ela estiver em outra pasta, use “Escolher arquivos”."))
     }
 
@@ -305,6 +335,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             val recordings = repository.removeRecordings()
             if (recordings > 0) say(if (recordings == 1) "1 gravação de voz saiu da biblioteca." else "$recordings gravações de voz saíram da biblioteca.")
             val added = repository.sync(addNew = settings.value.autoScan)
+            AutoBackupJob.update(app, settings.value.autoBackupFolder.isNotEmpty())
+            launch { if (app.autoBackup.runIfDue() == false) say("A cópia automática não conseguiu gravar na pasta. Veja em Configurações, Cópia de segurança.") }
+            launch { syncDrive() }
             if (added > 0) say(if (added == 1) "1 música nova encontrada no celular." else "$added músicas novas encontradas no celular.")
             // As que ficaram esperando por falta de internet.
             launch { app.languages.run() }
@@ -420,6 +453,211 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             } finally {
                 creatingRingtone.value = false
             }
+        }
+    }
+
+    // ---- Cópia automática ------------------------------------------------------------------------
+
+    fun chooseBackupFolder(folder: Uri) {
+        try {
+            PickedFolder.keepAccess(app, folder)
+        } catch (_: SecurityException) {
+            return say("Essa pasta não deixa o app gravar depois. Escolha outra.")
+        }
+        val before = settings.value.autoBackupFolder
+        if (before.isNotEmpty() && before != folder.toString()) PickedFolder.dropAccess(app, Uri.parse(before))
+        updateSettings { it.copy(autoBackupFolder = folder.toString(), autoBackupAt = 0, autoBackupFailed = false) }
+        AutoBackupJob.update(app, on = true)
+        autoBackupNow()
+    }
+
+    fun stopAutoBackup() {
+        settings.value.autoBackupFolder.takeIf { it.isNotEmpty() }?.let { PickedFolder.dropAccess(app, Uri.parse(it)) }
+        updateSettings { it.copy(autoBackupFolder = "", autoBackupFailed = false) }
+        AutoBackupJob.update(app, on = false)
+    }
+
+    fun autoBackupNow() {
+        app.scope.launch {
+            when (app.autoBackup.run()) {
+                true -> say("Cópia de segurança salva na pasta.")
+                false -> say("Não foi possível gravar na pasta. Veja se há espaço ou escolha outra.")
+                null -> say("Já há uma cópia em andamento.")
+            }
+        }
+    }
+
+    // ---- Google Drive ----------------------------------------------------------------------------
+
+    val drive get() = app.drive
+    val driveFiles = repository.dao.observeDriveFiles().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    /** Por que não deu para entrar; nulo se deu ou se ninguém tentou. */
+    val driveDenied = MutableStateFlow<DriveProblem?>(null)
+    val connectingDrive = MutableStateFlow(false)
+
+    /** [openGoogle] mostra a tela em que o Google pede a autorização. */
+    fun connectDrive(openGoogle: (PendingIntent) -> Unit) = driveStep {
+        val screen = withContext(Dispatchers.IO) { app.driveAccess.ask() }
+        if (screen != null) openGoogle(screen) else enterDrive()
+    }
+
+    fun driveAnswered(data: Intent?) = driveStep { if (app.driveAccess.answered(data)) enterDrive() }
+
+    private fun driveStep(work: suspend () -> Unit) {
+        if (!connectingDrive.compareAndSet(expect = false, update = true)) return
+        driveDenied.value = null
+        viewModelScope.launch {
+            try {
+                work()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                driveDenied.value = (e as? DriveException)?.problem ?: DriveProblem.OFFLINE
+            } finally {
+                connectingDrive.value = false
+            }
+        }
+    }
+
+    private suspend fun enterDrive() {
+        val account = drive.connected() ?: run { driveDenied.value = drive.state.value.problem; return }
+        updateSettings { it.copy(driveAccount = account) }
+        app.scope.launch { syncDrive() }
+    }
+
+    private suspend fun syncDrive() {
+        if (settings.value.driveAccount.isEmpty()) return
+        val added = drive.sync()
+        if (added > 0) say("${songCount(added)} do Google Drive ${if (added == 1) "entrou" else "entraram"} na biblioteca.")
+        drive.upload()
+    }
+
+    fun uploadToDrive(on: Boolean) {
+        updateSettings { it.copy(driveUpload = on) }
+        if (on) app.scope.launch { drive.upload() }
+    }
+
+    val freePlan = MutableStateFlow<FreePlan?>(null)
+
+    fun planToFree() {
+        viewModelScope.launch {
+            val plan = drive.planToFree() ?: return@launch
+            if (plan.songs.isEmpty()) say("Nenhuma música do Drive ocupa o celular.") else freePlan.value = plan
+        }
+    }
+
+    /** As mais ouvidas ganham uma cópia antes de o arquivo sair. */
+    fun freeSpace(plan: FreePlan, confirm: (PendingIntent) -> Unit) {
+        freePlan.value = null
+        app.scope.launch {
+            drive.keepFavorites(plan.songs)
+            drive.free(plan.songs)
+            plan.confirm?.let(confirm) ?: say("Espaço liberado.")
+        }
+    }
+
+    /** O Android respondeu se apagou os arquivos; o que não existe mais passa a tocar do Drive. */
+    fun filesErased(done: Boolean) {
+        app.scope.launch {
+            repository.refreshAvailability()
+            say(if (done) "Espaço liberado. As músicas agora tocam do Google Drive." else "Os arquivos das pastas do celular continuam nele.")
+        }
+    }
+
+    fun bringDriveBack() {
+        updateSettings { it.copy(driveUpload = false) }
+        app.scope.launch { say(if (drive.bringBack()) "As músicas voltaram para o celular." else "Nem todas voltaram. Veja a internet e o espaço livre e tente de novo.") }
+    }
+
+    fun leaveDrive() {
+        app.driveAccess.forget()
+        updateSettings { it.copy(driveAccount = "", driveUpload = false) }
+        viewModelScope.launch { repository.dao.forgetDriveFiles() }
+    }
+
+    // ---- Arrumar nomes e capas --------------------------------------------------------------------
+
+    /** [found] chega aos poucos; [checked] de [total] já foram conferidas. */
+    data class Tidying(val checked: Int = 0, val total: Int = 0, val found: List<TidySuggestion> = emptyList(), val offline: Boolean = false, /** Quantas já foram mudadas. */ val applied: Int? = null) {
+        val checking get() = checked < total
+    }
+
+    val tidying = MutableStateFlow<Tidying?>(null)
+    private val tidyNames = TidyNames()
+    private var tidyJob: Job? = null
+
+    fun lookForMessyNames() {
+        if (tidyJob?.isActive == true) return
+        tidyJob = viewModelScope.launch {
+            library.first { it.loaded }
+            val songs = withContext(Dispatchers.Default) { library.value.songs.filter(tidyNames::needs) }
+            tidying.value = Tidying(0, songs.size)
+            var failures = 0
+            for (song in songs) {
+                val suggestion = try {
+                    if (failures < 3) tidyNames.suggest(song).also { failures = 0 } else tidyNames.offline(song)
+                } catch (e: IOException) {
+                    failures++
+                    tidyNames.offline(song)
+                }
+                tidying.value = tidying.value?.let { it.copy(checked = it.checked + 1, found = it.found + listOfNotNull(suggestion), offline = failures > 0) }
+            }
+        }
+    }
+
+    fun tidy(chosen: List<TidySuggestion>) {
+        if (chosen.isEmpty() || tidying.value?.applied != null) return
+        tidying.value = tidying.value?.copy(applied = 0)
+        app.scope.launch {
+            val saved = try {
+                repository.tidy(chosen, ::downloadBytes) { done -> tidying.value = tidying.value?.copy(applied = done) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyList()
+            }
+            saved.forEach { app.lyrics.searchAgain(it.fileKey) }
+            player.refresh(saved)
+            val done = saved.mapTo(HashSet()) { it.id }
+            tidying.value = tidying.value?.let { it.copy(found = it.found.filter { s -> s.song.id !in done }, applied = null) }
+            say(if (saved.isEmpty()) "Não foi possível salvar as mudanças." else if (saved.size == 1) "1 música arrumada." else "${saved.size} músicas arrumadas.")
+        }
+    }
+
+    // ---- Mixes e pesquisa pela letra ----------------------------------------------------------------
+
+    /** As playlists que o app monta sozinho; sem as que não estão no celular. */
+    val mixes: StateFlow<List<Mix>> = combine(library.filter { it.loaded }, repository.dao.observeListens(), missing) { lib, listens, gone -> mixes(lib.songs.filter { it.id !in gone }, listens) }
+        .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Os artistas em seus países, para o mapa. */
+    val world: StateFlow<WorldArtists> = combine(library.filter { it.loaded }, repository.dao.observeOrigins().conflate()) { lib, origins -> worldArtists(lib.songs, origins) }
+        .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), WorldArtists())
+
+    /** Os integrantes de cada grupo, pelo nome dele em [comparable]. */
+    val bandMembers: StateFlow<Map<String, List<BandMember>>> = repository.dao.observeBandMembers().conflate().map { all -> all.groupBy { it.band } }
+        .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    fun chooseCountry(artist: String, code: String) {
+        viewModelScope.launch {
+            repository.dao.saveOrigins(listOf(ArtistOrigin(comparable(artist), code, "", ArtistOrigin.CHOSEN, System.currentTimeMillis())))
+            say("$artist agora está em ${countryName(code)}.")
+        }
+    }
+
+    suspend fun similar(song: Song): List<Song> = withContext(Dispatchers.Default) {
+        val gone = missing.value
+        similarTo(song, library.value.songs.filter { it.id !in gone }, repository.dao.allListens())
+    }
+
+    suspend fun lyricsIndex(): LyricsIndex = withContext(Dispatchers.Default) { LyricsIndex(repository.dao.allLyrics()) }
+
+    /** Um pedido feito ao assistente: "toque Numb no AdrielMusic". */
+    fun playRequest(text: String) {
+        viewModelScope.launch {
+            library.first { it.loaded }
+            val choice = CarLibrary(repository).let { car -> if (text.isBlank()) car.anything().songs else car.request(text)?.songs.orEmpty() }
+            if (choice.isEmpty()) say("Não encontrei “$text” na sua biblioteca.") else playAll(choice, shuffle = false)
         }
     }
 

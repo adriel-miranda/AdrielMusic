@@ -1,5 +1,6 @@
 package com.adrielmusic.app.data
 
+import com.adrielmusic.app.drive.isAway
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -138,7 +139,7 @@ class LanguageFinder(
         val artistOf = mainArtists(songs)
         fun keyOf(song: Song) = artistOf(song).lowercase()
         val searching = if (running.isLocked) songs.filter { it.languageState == LanguageState.NEW }.mapTo(HashSet(), ::keyOf) else emptySet()
-        return songs.filter { it.languageState == LanguageState.UNKNOWN && it.id !in unreadable && keyOf(it).let { key -> key.isEmpty() || key !in searching } }
+        return songs.filter { it.languageState == LanguageState.UNKNOWN && !it.isAway && it.id !in unreadable && keyOf(it).let { key -> key.isEmpty() || key !in searching } }
             .groupBy(::keyOf).maxByOrNull { (key, list) -> if (key.isEmpty()) 0 else list.size }?.value?.first()
     }
 

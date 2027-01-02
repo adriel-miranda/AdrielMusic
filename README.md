@@ -124,6 +124,8 @@ A foto do alto da página do artista e do cartão **Sobre o artista** é da mesm
 
 Em **Configurações > Mini player sobre outros apps** (`floating/`). Com a música tocando e o app fora da tela, uma cápsula fica no meio da barra de status, em volta da câmera quando ela é central. O Android não entrega a outro app os toques feitos sobre essa barra; por isso, uma faixa de 152 por 36 dp logo abaixo da cápsula, marcada por um tracinho, recebe o toque, mesmo torto ou demorado. Em telas com recorte largo, a cápsula inteira fica abaixo da barra. O toque abre o cartão com o tempo e os controles; arrastar dali para cima, com um gesto claro, tira a cápsula até o app ser aberto de novo. Some um minuto depois de pausar, com o celular deitado e em tela cheia. Precisa da autorização "Sobrepor a outros apps", que só pode ser dada nas configurações do Android. No Android 15 ou mais novo, um app instalado por APK pode ter de ser liberado antes em **Informações do app > ⋮ > Permitir configurações restritas**.
 
+Os controles que a cápsula abre mostram o verso que está sendo cantado e, com a tradução ligada na tela da letra, o português dele (`floating/CapsuleLyrics.kt`). Com letra, eles ficam abertos até um toque fora. Desliga em **Configurações > Letra na cápsula**.
+
 ### Letras
 
 O player mostra o verso atual e o próximo, e um cartão embaixo com os versos em volta; um toque abre a letra inteira, que rola sozinha e tem botões discretos de anterior, pausar e próxima. Tocar em um verso leva a música até ele, e **Adiantar/Atrasar letra** corrige a sincronia daquela música. As letras vêm do LRCLIB, pelo título e artista, e ficam guardadas para uso sem internet. Se o acervo só tem a letra sem os tempos, o próprio celular ouve a música e encontra cada verso (veja **Letra sem tempo**). A busca automática pode ser desligada em Configurações.
@@ -166,9 +168,39 @@ O widget da tela inicial tem capa, título e controles. **Configurações > Mús
 
 O que sai da biblioteca não volta nas buscas, nem com o arquivo renomeado ou em outra cópia da mesma gravação que continua no app (`MusicRepository.kt`, `isRemovedCopy`). A lista fica em **Configurações > Músicas retiradas**, onde dá para trazer uma ou todas de volta. **Esvaziar biblioteca** não conta como retirar: uma busca feita pela pessoa traz tudo de novo.
 
+### Mixes e pesquisa pela letra
+
+O Início traz **Feitas para você** (`data/Mixes.kt`): mais ouvidas do mês, parecidas com a que você mais tocou, um mix para cada gênero e idioma com músicas suficientes e as esquecidas há meses. São montados no celular, sem internet, e mudam uma vez por dia; o menu do mix o guarda como playlist. No menu de cada música, **Parecidas com esta** faz uma lista a partir dela.
+
+A pesquisa também procura nas letras guardadas (`data/LyricsIndex.kt`): primeiro o trecho exato, depois versos próximos com a maioria das palavras, para quem lembra só de um pedaço.
+
+### Arrumar nomes e capas
+
+**Configurações > Arrumar nomes e capas** confere as músicas com nome de vídeo ("Lia - Farol (Clipe Oficial)"), sem artista ou sem capa (`data/TidyNames.kt`). O título e o artista são enviados à Deezer, e a resposta só vale se a duração também bater. A pessoa desmarca o que não quiser e aceita o resto de uma vez. O arquivo da música não muda. Sem internet, o app só tira os enfeites do nome.
+
+### Android Auto
+
+O app aparece na tela do carro com quatro abas (Para você, Playlists, Artistas e Músicas) e atende a pedidos como "toque Numb no AdrielMusic" (`playback/CarLibrary.kt`, `data/SpokenRequest.kt`). Como ele não vem da Play Store, é preciso liberar uma vez: nas configurações do Android Auto, toque várias vezes em **Versão** para abrir o modo de desenvolvedor e, no menu dele, marque **Fontes desconhecidas**. Só o próprio app, o Android, o Android Auto, o assistente, o relógio e o Bluetooth podem ver a lista.
+
+### Músicas no Google Drive
+
+Em **Configurações > Músicas no Google Drive** (`drive/`), as músicas vão para uma pasta do Drive da pessoa, só no Wi-Fi. **Liberar espaço no celular** confere no Drive que cada uma está lá e só então tira do celular, com a confirmação do Android. Ao tocar, o app baixa a música inteira, adianta a próxima e guarda as últimas até o limite escolhido. **Trazer todas de volta** desfaz tudo. Com a cópia de segurança, elas se completam: em um celular novo, restaurar a cópia e entrar na mesma conta do Drive traz playlists, favoritos e músicas, uma de cada.
+
+A permissão pedida é `drive.file`: o app só enxerga os arquivos que ele mesmo mandou. Por isso, músicas postas na pasta por outro meio não aparecem. Cada arquivo enviado é conferido pela soma MD5.
+
+O Google só atende apps registrados, e isso é feito uma vez por quem assina o APK:
+
+1. crie um projeto no [Google Cloud](https://console.cloud.google.com/projectcreate) e ative nele a [Google Drive API](https://console.cloud.google.com/apis/library/drive.googleapis.com);
+2. na [Google Auth Platform](https://console.cloud.google.com/auth/audience), escolha o público **Externo** e toque em **Publicar app**;
+3. em [Clientes](https://console.cloud.google.com/auth/clients), crie um do tipo **Android** com o pacote `com.adrielmusic.app` e o SHA-1 da assinatura. A tela do app mostra os dois, com botão de copiar.
+
+Nenhuma chave fica no código.
+
 ### Cópia de segurança
 
 **Configurações > Cópia de segurança** grava um ZIP com um índice em JSON (`adrielmusic.json`), as capas e, se o usuário quiser, as músicas que só existem dentro do app (`data/Backup.kt`). As demais músicas entram só como referência (nome e tamanho do arquivo) e são religadas quando a busca no celular as encontra. Restaurar junta: nada do que está no app é apagado.
+
+A **cópia automática** grava uma por semana em uma pasta escolhida pela pessoa e mantém as quatro mais recentes (`data/AutoBackup.kt`). Ela não leva as músicas que só existem dentro do app.
 
 ### Televisão
 
@@ -209,6 +241,14 @@ O que a pessoa escolhe no menu da música, em **Gênero**, nunca é trocado pelo
 **Biblioteca > Idiomas** separa as músicas pela língua em que são cantadas (`data/Languages.kt`, `LanguageFinder.kt`). O app procura a letra de cada música no LRCLIB, com o título e o artista, e o ML Kit reconhece a língua no próprio celular. Sem letra, vale a escrita do título (japonês, coreano, russo…) ou a língua das outras músicas do artista, com o aviso "(deduzido)". Sem essas pistas, valem gêneros cantados quase só em português, como sertanejo, pagode e piseiro. São quatro letras procuradas ao mesmo tempo. O que sobra fica em **Sem idioma** e pode ser escolhido à mão. Desliga em **Configurações > Descobrir o idioma pela letra**.
 
 As que continuam sem idioma são **ouvidas por uma IA dentro do app** (`playback/SongLanguage.kt`), uma por vez, com o app aberto. Ela escuta dois trechos de 30 segundos com os instrumentos; se não bastar, separa a voz e ouve até oito. Três músicas do mesmo artista no mesmo idioma decidem as outras dele, e enquanto procura as letras ela já vai ouvindo. Usa a parte do [Whisper](https://github.com/openai/whisper) "base" (OpenAI, licença MIT) que reconhece 99 idiomas, enxuta para vir no app: nada é baixado nem enviado. Quando não há certeza, a música continua em **Sem idioma**; quando não há voz, vai para **Instrumental**. Em 103 músicas livres, em 10 idiomas, com a regra anterior, que ouvia sempre sem os instrumentos, 72 respostas bateram com o rótulo, 21 ficaram sem resposta e 10 divergiram: nove sem voz, apesar do título, e uma cantada em catalão que estava marcada como instrumental. Pausa na economia de bateria e desliga em **Configurações > Descobrir o idioma ouvindo a música**.
+
+### Países
+
+**Biblioteca > Países** mostra os artistas em um mapa-múndi (`ui/WorldMap.kt`, `ui/screens/WorldScreens.kt`). O número em cada país é o de artistas; o mapa aumenta com dois dedos, com o toque duplo ou com os botões, e uma ilha pequena aceita o toque ao lado dela. Tocar no país abre a lista de quem nasceu lá, com foto e biografia.
+
+O país vem do [MusicBrainz](https://musicbrainz.org) (`online/OriginFinder.kt`): a cidade em que a pessoa nasceu, subindo até o país, ou aquela em que o grupo se formou. Se o nascimento não está lá, vale o país da carreira, e a tela diz isso. Quem não está no acervo é procurado na biografia, que diz "cantora brasileira". Em grupos e bandas, a lista e a página do artista mostram cada integrante com o país, o que toca e se ainda faz parte. Só os nomes são enviados. O lápis corrige ou escolhe o país à mão, e essa escolha não muda sozinha. Desliga em **Configurações > Descobrir o país dos artistas**.
+
+Os contornos são do [Natural Earth](https://www.naturalearthdata.com), de domínio público, na projeção de Robinson. `tools/mapa.py` gera o arquivo `assets/mundo.bin`.
 
 ### Escolha da letra com tempo
 
@@ -306,7 +346,7 @@ windows/
 | --- | --- |
 | Música e áudio | Pedida só quando você toca em "Encontrar minhas músicas" ou "Buscar no celular"; depois, o app acha as músicas novas ao abrir |
 | Serviço em primeiro plano, manter ativo | Continuar tocando com a tela apagada |
-| Internet e estado da rede | Pesquisar, ouvir prévias, baixar músicas, buscar letras, gêneros, biografias e fotos de artistas, baixar o tradutor e, no Wi-Fi, a IA que escreve letras e, se você ligar, atender o computador |
+| Internet e estado da rede | Pesquisar, ouvir prévias, baixar músicas, buscar letras, gêneros, países, biografias e fotos de artistas, baixar o tradutor e, no Wi-Fi, a IA que escreve letras e, se você ligar, atender o computador |
 | Sobrepor a outros apps | Só para o mini player sobre os outros apps, se você ligar e autorizar |
 | Dispositivos conectados em primeiro plano, Wi-Fi multicast | Só com **Ouvir no computador** ligado, para o computador ouvir com a tela do celular apagada |
 

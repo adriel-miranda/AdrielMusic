@@ -16,7 +16,9 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.semantics.Role
+import com.adrielmusic.app.data.PickedFolder
 import com.adrielmusic.app.data.RestoredBackup
+import com.adrielmusic.app.data.Settings
 import com.adrielmusic.app.ui.ScreenBar
 import com.adrielmusic.app.ui.songCount
 import java.text.DateFormat
@@ -27,7 +29,11 @@ import java.util.Locale
 private val portuguese = Locale("pt", "BR")
 
 @Composable
-fun BackupScreen(lastAt: Long, insideApp: suspend () -> Pair<Int, Long>, say: (String) -> Unit, onBack: () -> Unit, onSave: (Uri, Boolean) -> Unit, onRestore: (Uri) -> Unit) {
+fun BackupScreen(lastAt: Long, insideApp: suspend () -> Pair<Int, Long>, say: (String) -> Unit, onBack: () -> Unit, onSave: (Uri, Boolean) -> Unit, onRestore: (Uri) -> Unit,
+    settings: Settings = Settings(), onFolder: (Uri) -> Unit = {}, onStopAuto: () -> Unit = {}, onAutoNow: () -> Unit = {},
+) {
+    val folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { if (it != null) onFolder(it) }
+    fun chooseFolder() { runCatching { folder.launch(null) }.onFailure { say("Este aparelho não tem um seletor de pastas.") } }
     val inside by produceState(0 to 0L) { value = insideApp() }
     var withAudio by rememberSaveable { mutableStateOf(true) }
     val create = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { if (it != null) onSave(it, withAudio) }
@@ -49,11 +55,29 @@ fun BackupScreen(lastAt: Long, insideApp: suspend () -> Pair<Int, Long>, say: (S
                     }
                 }
             }
-            Detail("As músicas que ficam nas pastas do celular não entram na cópia. Ao trocar de aparelho, copie-as também, sem mudar o nome delas.")
+            Detail("As músicas que ficam nas pastas do celular não entram na cópia. Ao trocar de aparelho, copie-as também, sem mudar o nome delas. As que o app já mandou para o Google Drive voltam sozinhas quando você entra na mesma conta.")
             Button({ runCatching { create.launch("AdrielMusic-${LocalDate.now()}.zip") }.onFailure { say("Este aparelho não tem um seletor de arquivos.") } }) {
                 Icon(Icons.Rounded.Save, null); Text("Escolher onde salvar", Modifier.padding(start = 8.dp))
             }
             Detail(if (lastAt > 0) "Última cópia: ${DateFormat.getDateTimeInstance(DateFormat.LONG, DateFormat.SHORT, portuguese).format(Date(lastAt))}" else "Você ainda não fez nenhuma cópia.")
+            HorizontalDivider(Modifier.padding(vertical = 18.dp), color = MaterialTheme.colorScheme.outlineVariant)
+            val auto = settings.autoBackupFolder.isNotEmpty()
+            Row(Modifier.fillMaxWidth().toggleable(auto, role = Role.Switch) { if (it) chooseFolder() else onStopAuto() }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Cópia automática", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                Switch(auto, null)
+            }
+            if (!auto) Detail("Uma vez por semana, o app grava a cópia sozinho em uma pasta que você escolher. Ficam as quatro mais recentes.")
+            else {
+                Detail(
+                    "Pasta: ${PickedFolder.nameOf(settings.autoBackupFolder)}\n" + when {
+                        settings.autoBackupFailed -> "Não consegui gravar na última vez. Veja se a pasta ainda existe e se há espaço, ou escolha outra."
+                        settings.autoBackupAt > 0 -> "Última: ${DateFormat.getDateTimeInstance(DateFormat.LONG, DateFormat.SHORT, portuguese).format(Date(settings.autoBackupAt))}"
+                        else -> "Fazendo a primeira cópia."
+                    },
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { OutlinedButton(onAutoNow) { Text("Fazer agora") }; TextButton(::chooseFolder) { Text("Trocar de pasta") } }
+            }
+            Detail("Se a pasta fica no próprio celular, ela se perde junto com ele: de vez em quando, guarde uma cópia fora. As músicas que só existem dentro do app entram apenas na cópia feita à mão, para a automática ser pequena.")
             HorizontalDivider(Modifier.padding(vertical = 18.dp), color = MaterialTheme.colorScheme.outlineVariant)
             Text("Restaurar", style = MaterialTheme.typography.titleLarge)
             Detail("Junta a cópia ao que já está no app: nenhuma música, playlist ou audição é apagada. Os ajustes passam a ser os da cópia.")

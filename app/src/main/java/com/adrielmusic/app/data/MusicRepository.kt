@@ -9,6 +9,12 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import com.adrielmusic.app.BuildConfig
+import com.adrielmusic.app.drive.DriveApi
+import com.adrielmusic.app.drive.DriveCache
+import com.adrielmusic.app.drive.isAway
+import com.adrielmusic.app.drive.isInDrive
+import com.adrielmusic.app.drive.uri
 import android.os.Build
 import android.provider.DocumentsContract
 import android.provider.MediaStore
@@ -207,8 +213,26 @@ class MusicRepository(
         val found = withContext(Dispatchers.IO) { runCatching { queryDevice() }.getOrDefault(emptyList()) }.filter { it.key in keys }.distinctBy { it.key }
         keys.forEach { dao.stopIgnoring(it) }
         val result = importAll(found.map { it.uri }, fromPicker = false, bringBack = true)
+        val inDrive = (keys - found.mapTo(HashSet()) { it.key }).mapNotNull { dao.driveFile(it) }
+        val fromDrive = addFromDrive(inDrive)
         refreshAvailability()
-        return result.added
+        return result.added + fromDrive
+    }
+
+    /** Músicas que só estão no Google Drive. O gênero, o idioma e a letra são procurados como os das outras. */
+    suspend fun addFromDrive(files: List<DriveFile>): Int = files.count { f ->
+        dao.stopIgnoring(f.fileKey)
+        dao.insertSong(
+            Song(uri = f.uri, fileKey = f.fileKey, title = f.title.ifBlank { "Sem título" }, artist = f.artist, album = f.album, durationMs = f.durationMs, addedAt = System.currentTimeMillis(), genreState = GenreState.SEARCH),
+        ) != -1L
+    }
+
+    /** A música volta do Drive para dentro do app. */
+    suspend fun keepInside(song: Song, file: File) {
+        val extension = DriveApi.extensionOf(song.uri.substringAfterLast('/'))
+        val target = File(copiesDir.apply { mkdirs() }, "${System.nanoTime()}" + if (extension.isEmpty()) "" else ".$extension")
+        if (!file.renameTo(target)) { file.copyTo(target); file.delete() }
+        dao.updateUri(song.id, target.toUri().toString())
     }
 
     /**
@@ -335,6 +359,7 @@ class MusicRepository(
 
     /** O gênero gravado no arquivo de uma música que já está na biblioteca; vazio se ele não informa. */
     fun readGenre(song: Song): String {
+        if (song.isAway) return ""
         val r = MediaMetadataRetriever()
         return try {
             r.setDataSource(context, song.uri.toUri())
@@ -366,7 +391,8 @@ class MusicRepository(
 
     // ---- Manutenção da biblioteca -------------------------------------------------------------
 
-    private fun isReadable(uri: String): Boolean =
+    /** As do Drive não são abertas aqui: isso as baixaria. */
+    private fun isReadable(uri: String): Boolean = uri.startsWith("content://${BuildConfig.APPLICATION_ID}.drive/") ||
         runCatching { resolver.openFileDescriptor(uri.toUri(), "r")!!.close() }.isSuccess
 
     private val _missing = MutableStateFlow<Set<Long>>(emptySet())
@@ -375,7 +401,17 @@ class MusicRepository(
     val missing = _missing.asStateFlow()
 
     suspend fun refreshAvailability() = withContext(Dispatchers.IO) {
-        _missing.value = dao.allSongs().filterNot { isReadable(it.uri) }.mapTo(HashSet()) { it.id }
+        val inDrive = dao.driveFiles().associateBy { it.fileKey }
+        _missing.value = dao.allSongs().filter { song ->
+            val file = inDrive[song.fileKey]
+            when {
+                song.isInDrive -> file == null && song.isAway
+                isReadable(song.uri) -> false
+                // O arquivo saiu do celular, mas há uma cópia no Drive: passa a tocar de lá.
+                file != null -> { dao.updateUri(song.id, file.uri); false }
+                else -> true
+            }
+        }.mapTo(HashSet()) { it.id }
     }
 
     /**
@@ -383,12 +419,15 @@ class MusicRepository(
      * nem se o arquivo que sumiu reaparecer.
      */
     suspend fun removeSongs(songs: List<Song>, keepOut: Boolean = true) = withContext(Dispatchers.IO) {
-        dao.ignore(songs.filterNot { it.isOnlyCopy }.map { it.asRemoved(keepOut) })
+        dao.ignore(songs.filter { !it.isOnlyCopy || dao.driveFile(it.fileKey) != null }.map { it.asRemoved(keepOut) })
         songs.forEach { song ->
             dao.deleteSong(song.id)
             val uri = song.uri.toUri()
             if (uri.scheme == "file") {
                 uri.path?.let(::File)?.takeIf { it.parentFile == copiesDir }?.delete()
+            } else if (song.isInDrive) {
+                // No Drive ela continua; no celular, não ocupa mais espaço.
+                DriveCache.file(DriveCache.idOf(song.uri)).delete()
             } else {
                 runCatching { resolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
             }
@@ -440,7 +479,22 @@ class MusicRepository(
             edit.removeCover -> null
             else -> song.artworkPath
         }
-        val library = dao.allSongs()
+        save(song, edit, cover, others, dao.allSongs())
+    }
+
+    /** Aceita todas as sugestões de uma vez. Uma capa que não veio não impede o nome. Devolve as músicas mudadas. */
+    suspend fun tidy(suggestions: List<TidySuggestion>, download: (String) -> ByteArray, onProgress: (Int) -> Unit): List<Song> = withContext(Dispatchers.IO) {
+        suggestions.mapIndexedNotNull { i, s ->
+            onProgress(i)
+            val library = dao.allSongs()
+            val song = library.firstOrNull { it.id == s.song.id } ?: return@mapIndexedNotNull null
+            val cover = s.coverUrl?.let { runCatching { saveArtwork(download(it)) }.getOrNull() } ?: song.artworkPath
+            save(song, SongEdit(s.title, s.artist, s.album, null, false, song.genre), cover, emptyList(), library, keepLyrics = true).single()
+        }
+    }
+
+    /** Com [keepLyrics], a letra que já foi achada ou escrita pela pessoa continua: era da mesma música. */
+    private suspend fun save(song: Song, edit: SongEdit, cover: String?, others: List<Song>, library: List<Song>, keepLyrics: Boolean = false): List<Song> {
         val changed = song.edited(edit.title, edit.artist, edit.album, library).copy(artworkPath = cover)
             .withGenre(typedGenre(edit.genre, library.map { it.genre }.filter { it.isNotEmpty() }), song)
         val coverChanged = cover != song.artworkPath
@@ -448,13 +502,14 @@ class MusicRepository(
             it.copy(album = changed.album, albumArtist = changed.albumArtist.ifBlank { changed.artist }, artworkPath = if (coverChanged) cover else it.artworkPath)
         }
         // A letra foi achada pelo nome antigo: com outro nome, é procurada de novo.
-        val renamed = changed.title.searchable() != song.title.searchable() || changed.artist.searchable() != song.artist.searchable()
+        val renamed = (changed.title.searchable() != song.title.searchable() || changed.artist.searchable() != song.artist.searchable()) &&
+            !(keepLyrics && dao.lyrics(song.fileKey).let { it != null && it.rule != Lyrics.AI })
         val named = if (renamed && changed.languageState != LanguageState.CHOSEN) all[0].copy(language = "", languageState = LanguageState.NEW) else all[0]
         val first = if (others.isEmpty()) named else named.copy(albumArtist = changed.albumArtist.ifBlank { changed.artist })
         val saved = listOf(first) + all.drop(1)
         dao.saveEdits(saved, if (renamed) listOf(song.fileKey) else emptyList(), System.currentTimeMillis())
         (listOf(song) + others).mapNotNull { it.artworkPath }.distinct().forEach { if (it != cover && dao.countArtworkUses(it) == 0) File(it).delete() }
-        saved
+        return saved
     }
 
     // ---- Cópia de segurança -------------------------------------------------------------------

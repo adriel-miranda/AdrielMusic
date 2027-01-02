@@ -1,5 +1,6 @@
 package com.adrielmusic.app.ui
 
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Tv
@@ -124,7 +125,7 @@ data class MenuTarget(val song: Song, val playlist: PlaylistContext? = null, val
 fun SongMenu(
     target: MenuTarget, vm: MusicViewModel, onDismiss: () -> Unit, onAddToPlaylist: (Song) -> Unit,
     onOpenArtist: (Song) -> Unit, onOpenAlbum: (Song) -> Unit, onRemove: (Song) -> Unit,
-    onShare: (Song) -> Unit, onSleep: () -> Unit, onEqualizer: () -> Unit, onEdit: (Song) -> Unit, onGenre: (Song) -> Unit, onLanguage: (Song) -> Unit, onTrim: (Song) -> Unit, onTv: () -> Unit,
+    onShare: (Song) -> Unit, onSleep: () -> Unit, onEqualizer: () -> Unit, onEdit: (Song) -> Unit, onGenre: (Song) -> Unit, onLanguage: (Song) -> Unit, onTrim: (Song) -> Unit, onTv: () -> Unit, onSimilar: (Song) -> Unit,
 ) {
     val song = target.song
     fun action(block: () -> Unit): () -> Unit = { onDismiss(); block() }
@@ -149,6 +150,7 @@ fun SongMenu(
         SheetAction(Icons.AutoMirrored.Rounded.PlaylistPlay, "Tocar a seguir", onClick = action { vm.playNext(song) })
         SheetAction(Icons.AutoMirrored.Rounded.QueueMusic, "Adicionar à fila", onClick = action { vm.addToQueue(song) })
         SheetAction(Icons.AutoMirrored.Rounded.PlaylistAdd, "Adicionar a uma playlist", onClick = action { onAddToPlaylist(song) })
+        SheetAction(Icons.Rounded.AutoAwesome, "Parecidas com esta", "Uma playlist pronta com o que você já tem", onClick = action { onSimilar(song) })
         SheetAction(
             if (song.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
             if (song.isFavorite) "Tirar dos favoritos" else "Favoritar", onClick = action { vm.toggleFavorite(song) },

@@ -31,6 +31,7 @@ import com.adrielmusic.app.MainActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -49,6 +50,7 @@ class FloatingPlayer(private val service: Service, private val player: Player, p
     private val windows = service.getSystemService(WindowManager::class.java)
     private var window: FloatingWindow? = null
     private var hiding: Job? = null
+    private val songId = MutableStateFlow<Long?>(null)
     /** Jogada para cima: só volta depois que o app for aberto de novo. */
     private var dismissed = false
 
@@ -76,6 +78,7 @@ class FloatingPlayer(private val service: Service, private val player: Player, p
         val allowed = app.settings.settings.value.floatingPlayer && !app.onScreen.value && !dismissed && player.mediaItemCount > 0
         if (!allowed || !canFloat(service)) return hide()
         val data = player.mediaMetadata
+        songId.value = player.currentMediaItem?.mediaId?.toLongOrNull()
         val song = FloatingSong(data.title?.toString().orEmpty(), data.artist?.toString().orEmpty(), data.artworkUri?.path, playing)
         hiding?.cancel()
         val shown = window
@@ -90,7 +93,7 @@ class FloatingPlayer(private val service: Service, private val player: Player, p
 
     private fun show(song: FloatingSong) {
         val next = FloatingWindow(service, song)
-        next.view.setContent { FloatingContent(next, app.settings, player, ::openApp) { dismissed = true; hide() } }
+        next.view.setContent { FloatingContent(next, app.settings, player, { followLyrics(app, player, songId) { next.verse = it } }, ::openApp) { dismissed = true; hide() } }
         // O Android pode retirar a autorização entre a conferência e este ponto.
         if (runCatching { windows.addView(next.view, params(next.spot)) }.isSuccess) window = next else next.close()
     }
@@ -133,6 +136,7 @@ internal class FloatingWindow(context: Context, song: FloatingSong) : SavedState
     override val savedStateRegistry get() = saved.savedStateRegistry
     val view = ComposeView(context)
     var song by mutableStateOf(song)
+    var verse by mutableStateOf<CapsuleVerse?>(null)
     var open by mutableStateOf(false)
     /** Falso com um vídeo ou jogo em tela cheia: aí a cápsula não aparece. */
     var clear by mutableStateOf(true)

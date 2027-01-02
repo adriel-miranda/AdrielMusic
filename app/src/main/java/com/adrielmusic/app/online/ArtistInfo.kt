@@ -143,7 +143,7 @@ class ArtistInfoSearch(private val dir: File, private val translate: suspend (St
     }
 }
 
-private fun download(address: String): String {
+internal fun download(address: String): String {
     if (Uri.parse(address).host != "musicbrainz.org") return fetch(address)
     // Este acervo pede calma e às vezes está ocupado.
     for (turn in 1..2) {

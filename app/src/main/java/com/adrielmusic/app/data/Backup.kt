@@ -18,7 +18,8 @@ import java.util.zip.ZipOutputStream
 /** Tudo o que o usuário montou no app, sem depender dos números internos deste aparelho. */
 data class BackupData(
     val songs: List<Song>, val playlists: List<SavedPlaylist>, val ignored: List<IgnoredFile>,
-    val listens: List<Listen>, val lyrics: List<Lyrics>, val loudness: List<SongLoudness>,
+    val listens: List<Listen>, val lyrics: List<Lyrics>, val loudness: List<SongLoudness>, val origins: List<ArtistOrigin> = emptyList(),
+    val members: List<BandMember> = emptyList(),
 )
 
 /** Cada item da lista importada leva a chave do arquivo que o atendeu, se houver. */
@@ -61,7 +62,7 @@ class Backup(private val context: Context) {
         return BackupData(
             songs,
             dao.allPlaylists().map { p -> SavedPlaylist(p, dao.playlistSongIds(p.id).mapNotNull(keys::get), dao.listEntries(p.id).map { it to it.songId?.let(keys::get) }) },
-            dao.ignoredFiles(), dao.allListens(), dao.allLyrics(), dao.allLoudness(),
+            dao.ignoredFiles(), dao.allListens(), dao.allLyrics(), dao.allLoudness(), dao.origins().filter { it.country.isNotEmpty() }, dao.bandMembers(),
         )
     }
 
@@ -189,6 +190,8 @@ class Backup(private val context: Context) {
             put("fileKey", it.fileKey).put("text", it.text).put("synced", it.synced).put("offsetMs", it.offsetMs).put("translation", it.translation).put("own", it.rule == Lyrics.OWN).put("ai", it.rule == Lyrics.AI)
         })
         .put("loudness", array(loudness) { put("fileKey", it.fileKey).put("lufs", it.lufs.toDouble()) })
+        .put("origins", array(origins) { put("name", it.name).put("country", it.country).put("place", it.place).put("kind", it.kind).put("checkedAt", it.checkedAt) })
+        .put("members", array(members) { put("band", it.band).put("name", it.name).put("country", it.country).put("place", it.place).put("kind", it.kind).put("roles", it.roles).put("former", it.isFormer).put("position", it.position) })
 
     private fun JSONObject.toData(songs: List<JSONObject>, audio: Map<String, File>) = BackupData(
         songs.map {
@@ -217,6 +220,8 @@ class Backup(private val context: Context) {
         list("listens").map { Listen(it.getLong("startedAt"), it.getString("fileKey"), it.getString("title"), it.optString("artist"), it.localImage("artwork"), it.optLong("listenedMs")) },
         list("lyrics").map { Lyrics(it.getString("fileKey"), it.getString("text"), it.text("synced"), it.optLong("offsetMs"), it.text("translation"), if (it.optBoolean("own")) Lyrics.OWN else if (it.optBoolean("ai")) Lyrics.AI else 0) },
         list("loudness").map { SongLoudness(it.getString("fileKey"), it.getDouble("lufs").toFloat()) },
+        list("origins").map { ArtistOrigin(it.getString("name"), it.getString("country"), it.optString("place"), it.optInt("kind").coerceIn(ArtistOrigin.UNKNOWN, ArtistOrigin.CHOSEN), it.optLong("checkedAt")) },
+        list("members").map { BandMember(it.getString("band"), it.getString("name"), it.optString("country"), it.optString("place"), it.optInt("kind").coerceIn(ArtistOrigin.UNKNOWN, ArtistOrigin.LINKED), it.optString("roles"), it.optBoolean("former"), it.optInt("position")) },
     )
 
     private fun <T> array(items: List<T>, fill: JSONObject.(T) -> Unit) = JSONArray().apply { items.forEach { put(JSONObject().apply { fill(it) }) } }

@@ -1,5 +1,6 @@
 package com.adrielmusic.app.data
 
+import com.adrielmusic.app.drive.isAway
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -175,7 +176,7 @@ class LyricsFinder(
         val tries = dao.lyricsTries().associateBy { it.fileKey }
         return dao.allSongs().filter { song ->
             val tried = tries[song.fileKey]
-            song.fileKey !in has && song.fileKey !in unreadable && tried?.heard != true && song.durationMs in SHORTEST_MS..LONGEST_MS && canWrite(song) &&
+            song.fileKey !in has && !song.isAway && song.fileKey !in unreadable && tried?.heard != true && song.durationMs in SHORTEST_MS..LONGEST_MS && canWrite(song) &&
                 // Primeiro os acervos: a letra de verdade é sempre melhor.
                 (tried?.asked == song.askedLyrics && tried.searchedAt > 0 || !canSearch())
         }.inOrder().firstOrNull()

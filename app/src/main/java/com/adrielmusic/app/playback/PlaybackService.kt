@@ -16,7 +16,8 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
-import androidx.media3.session.MediaSessionService
+import androidx.media3.session.LibraryResult
+import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
@@ -25,8 +26,10 @@ import com.adrielmusic.app.MainActivity
 import com.adrielmusic.app.data.Listen
 import com.adrielmusic.app.data.SavedQueue
 import com.adrielmusic.app.data.Song
+import com.adrielmusic.app.drive.isAway
 import com.adrielmusic.app.floating.FloatingPlayer
 import com.adrielmusic.app.widget.PlayerWidget
+import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -46,15 +49,16 @@ import java.io.File
 
 /**
  * Mantém a música tocando com o app fechado. A notificação e os controles da tela de bloqueio
- * são criados pelo Media3 a partir da [MediaSession].
+ * são criados pelo Media3 a partir da [MediaSession]; a tela do carro, a partir da [CarLibrary].
  */
 @OptIn(UnstableApi::class)
 @kotlin.OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-class PlaybackService : MediaSessionService() {
+class PlaybackService : MediaLibraryService() {
     private val app get() = application as AdrielMusicApp
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var player: ExoPlayer
-    private var session: MediaSession? = null
+    private var session: MediaLibrarySession? = null
+    private val car by lazy { CarLibrary(app.repository) }
     private var consecutiveErrors = 0
     private var lastMarkedId: String? = null
     private val listens = ListenTracker(SystemClock::elapsedRealtime, System::currentTimeMillis) { songId, startedAt, listenedMs ->
@@ -95,7 +99,7 @@ class PlaybackService : MediaSessionService() {
             this, 0, Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_OPEN_PLAYER, true),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        session = MediaSession.Builder(this, player).setSessionActivity(openApp).setCallback(callback).build()
+        session = MediaLibrarySession.Builder(this, player, callback).setSessionActivity(openApp).build()
 
         scope.launch {
             app.settings.settings.collect {
@@ -197,6 +201,18 @@ class PlaybackService : MediaSessionService() {
     }
 
     private val levels = HashMap<Long, Float>()
+    private var nextJob: Job? = null
+
+    /** A que está no Google Drive é baixada enquanto a anterior toca. */
+    private fun prepareNext() {
+        nextJob?.cancel()
+        val next = player.nextMediaItemIndex.takeIf { it != C.INDEX_UNSET }?.let { player.getMediaItemAt(it).mediaId.toLongOrNull() } ?: return
+        nextJob = scope.launch {
+            // Quem está pulando músicas não precisa baixar todas.
+            delay(4_000)
+            app.repository.songsInOrder(listOf(next)).firstOrNull()?.takeIf { it.isAway }?.let { app.drive.prepare(it.uri) }
+        }
+    }
 
     /** A versão que deve tocar agora: a do karaokê, se houver uma preparada, ou a original. */
     private fun Song.toPlayingItem(): MediaItem = toMediaItem().let { item ->
@@ -254,6 +270,7 @@ class PlaybackService : MediaSessionService() {
             listens.onSongChanged(mediaItem?.mediaId?.toLongOrNull())
             playing.value = mediaItem?.mediaId?.toLongOrNull()
             updateLevel()
+            prepareNext()
             app.karaoke.voice.songChanged()
             reduceVoice()
         }
@@ -304,7 +321,7 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
-    private val callback = object : MediaSession.Callback {
+    private val callback = object : MediaLibrarySession.Callback {
         override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
             val default = super.onConnect(session, controller)
             // Os comandos de fila são só para a interface do próprio app.
@@ -339,6 +356,63 @@ class PlaybackService : MediaSessionService() {
         ): ListenableFuture<List<MediaItem>> = scope.future {
             app.repository.songsInOrder(mediaItems.mapNotNull { it.mediaId.toLongOrNull() }).map { it.toPlayingItem() }
         }
+
+        /** Escolher uma música no carro toca a lista em que ela está; um pedido falado vira uma busca na biblioteca. */
+        override fun onSetMediaItems(
+            mediaSession: MediaSession, controller: MediaSession.ControllerInfo, mediaItems: List<MediaItem>, startIndex: Int, startPositionMs: Long,
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+            val asked = mediaItems.singleOrNull() ?: return super.onSetMediaItems(mediaSession, controller, mediaItems, startIndex, startPositionMs)
+            val words = asked.requestMetadata.searchQuery
+            if (words == null && asked.mediaId.toLongOrNull() != null) return super.onSetMediaItems(mediaSession, controller, mediaItems, startIndex, startPositionMs)
+            return scope.future {
+                val choice = when {
+                    words.isNullOrBlank() -> car.choose(asked.mediaId) ?: car.anything()
+                    else -> car.request(words)?.let { CarChoice(it.songs, 0) }
+                }
+                if (choice == null || choice.songs.isEmpty()) throw UnsupportedOperationException("Nada na biblioteca")
+                if (choice.shuffle) player.shuffleModeEnabled = true else if (words != null) player.shuffleModeEnabled = false
+                MediaSession.MediaItemsWithStartPosition(choice.songs.map { it.toPlayingItem() }, choice.index, C.TIME_UNSET)
+            }
+        }
+
+        // ---- A tela do carro -------------------------------------------------------------------------
+
+        private fun canBrowse(who: MediaSession.ControllerInfo) = who.packageName == packageName || who.isTrusted || who.packageName in CarLibrary.GUESTS
+
+        override fun onGetLibraryRoot(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, params: LibraryParams?): ListenableFuture<LibraryResult<MediaItem>> = scope.future {
+            when {
+                !canBrowse(browser) -> LibraryResult.ofError(SessionError.ERROR_PERMISSION_DENIED)
+                params?.isRecent == true -> LibraryResult.ofItem(car.root().buildUpon().setMediaId(CarLibrary.RECENT).build(), params)
+                else -> LibraryResult.ofItem(car.root(), params)
+            }
+        }
+
+        override fun onGetItem(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, mediaId: String): ListenableFuture<LibraryResult<MediaItem>> = scope.future {
+            if (!canBrowse(browser)) LibraryResult.ofError(SessionError.ERROR_PERMISSION_DENIED)
+            else car.item(mediaId)?.let { LibraryResult.ofItem(it, null) } ?: LibraryResult.ofError(SessionError.ERROR_BAD_VALUE)
+        }
+
+        override fun onGetChildren(
+            session: MediaLibrarySession, browser: MediaSession.ControllerInfo, parentId: String, page: Int, pageSize: Int, params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = scope.future {
+            if (!canBrowse(browser)) return@future LibraryResult.ofError(SessionError.ERROR_PERMISSION_DENIED)
+            val items = if (parentId == CarLibrary.RECENT) car.last(app.settings.loadQueue()?.let { it.songIds.getOrNull(it.index) }) else car.children(parentId)
+            if (items == null) LibraryResult.ofError(SessionError.ERROR_BAD_VALUE) else LibraryResult.ofItemList(items.page(page, pageSize), params)
+        }
+
+        override fun onSearch(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, query: String, params: LibraryParams?): ListenableFuture<LibraryResult<Void>> = scope.future {
+            if (!canBrowse(browser)) return@future LibraryResult.ofError(SessionError.ERROR_PERMISSION_DENIED)
+            session.notifySearchResultChanged(browser, query, car.search(query).size, params)
+            LibraryResult.ofVoid()
+        }
+
+        override fun onGetSearchResult(
+            session: MediaLibrarySession, browser: MediaSession.ControllerInfo, query: String, page: Int, pageSize: Int, params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = scope.future {
+            if (!canBrowse(browser)) LibraryResult.ofError(SessionError.ERROR_PERMISSION_DENIED) else LibraryResult.ofItemList(car.search(query).page(page, pageSize), params)
+        }
+
+        private fun List<MediaItem>.page(page: Int, size: Int) = drop((page.toLong() * size).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()).take(size)
 
         /** Botão "play" do fone ou do sistema com o app fechado: retoma de onde parou. */
         override fun onPlaybackResumption(
