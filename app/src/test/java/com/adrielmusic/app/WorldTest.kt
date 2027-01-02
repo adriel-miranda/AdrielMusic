@@ -90,6 +90,7 @@ class WorldTest {
         }
         dao.saveOrigins(listOf(ArtistOrigin("escolhida", "PT", "", ArtistOrigin.CHOSEN)))
         var fail = true
+        val asked = mutableListOf<String>()
         val finder = OriginFinder(dao, flowOf(true), { name -> when (name) {
             "Só Biografia" -> ArtistInfo(name, "cantora barbadense", "É uma cantora.", "", "pt")
             "Zé" -> ArtistInfo(name, "baterista chileno", "Tocou na Banda Um.", "", "pt")
@@ -97,6 +98,7 @@ class WorldTest {
             else -> null
         } }, { address ->
             val url = URLDecoder.decode(address, "UTF-8")
+            asked += url
             when {
                 fail -> throw IOException()
                 "arid:" in url -> """{"artists":[{"id":"p1","name":"Ana","type":"Person","country":"US","begin-area":{"id":"porto","name":"Porto","type":"City","iso-3166-2-codes":["PT-13"]}},{"id":"p2","name":"Rui","type":"Person","country":"BR"},{"id":"p3","name":"Zé","type":"Person"},{"id":"p4","name":"Comum","type":"Person"}]}"""
@@ -110,11 +112,11 @@ class WorldTest {
                     {"id":"a3","name":"Repetida","type":"Person","country":"SE"},{"id":"a4","name":"Repetida","type":"Person","country":"CL"}]}"""
                 "/artist/a3" in url -> """{"recordings":[{"title":"Outra"}]}"""
                 "/artist/a4" in url -> """{"recordings":[{"title":"Certa"}]}"""
-                "/area/cidade" in url -> """{"id":"cidade","relations":[{"type":"part of","direction":"backward","ended":false,"area":{"id":"ilha","name":"Zanzibar"}},{"type":"part of","direction":"forward","area":{"id":"x","iso-3166-1-codes":["FR"]}}]}"""
-                "/area/ilha" in url -> """{"id":"ilha","iso-3166-2-codes":["TZ-15"]}"""
+                "aid:cidade" in url -> """{"areas":[{"id":"cidade","relation-list":[{"relations":[{"type":"part of","direction":"backward","area":{"id":"ilha","name":"Zanzibar"}},{"type":"part of","direction":"forward","area":{"id":"x","iso-3166-1-codes":["FR"]}}]}]}]}"""
+                "aid:ilha" in url -> """{"areas":[{"id":"ilha","iso-3166-2-codes":["TZ-15"]}]}"""
                 else -> throw AssertionError(url)
             }
-        })
+        }, {})
         assertEquals("sem internet, tenta depois", false, finder.run())
         assertEquals(1, dao.origins().size)
         fail = false
@@ -130,6 +132,29 @@ class WorldTest {
             listOf("Ana PT Porto 1 [baixo, vocal] false", "Rui BR  3 [guitarra] true", "Zé CL  3 [] true", "Comum   0 [] true"),
             dao.bandMembers().filter { it.band == "banda um" }.map { "${it.name} ${it.country} ${it.place} ${it.kind} [${it.roles}] ${it.isFormer}" },
         )
+        db.close()
+    }
+
+    @Test fun `muitos artistas em poucos pedidos, e o pais antes dos detalhes`() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(rule.activity, MusicDatabase::class.java).build(); val dao = db.dao()
+        repeat(100) { dao.insertSong(song(0, "Artista %03d".format(it)).copy(uri = "u$it", fileKey = "k$it")) }
+        var asked = 0; var stop = false
+        fun finder() = OriginFinder(dao, flowOf(true), { null }, { address ->
+            val url = URLDecoder.decode(address, "UTF-8"); asked++
+            when {
+                "/area?" in url -> if (stop) throw IOException() else """{"areas":[${Regex("aid:(\\w+)").findAll(url).joinToString { """{"id":"${it.groupValues[1]}","iso-3166-2-codes":["BR-SP"]}""" }}]}"""
+                "/artist?" in url -> """{"artists":[${Regex("Artista \\d+").findAll(url).joinToString { """{"id":"${it.value.takeLast(3)}","name":"${it.value}","type":"Person","country":"PT","begin-area":{"id":"c${it.value.takeLast(3)}","name":"Cidade"}}""" }}]}"""
+                else -> throw AssertionError(url)
+            }
+        }, {})
+        stop = true
+        assertEquals(false, finder().run())
+        assertEquals("o país de todos já aparece no mapa", 100, worldArtists(dao.allSongs(), dao.origins()).total)
+        stop = false; asked = 0
+        assertEquals("outra abertura do app continua dos detalhes", true, finder().run())
+        assertEquals(List(100) { "BR" to ArtistOrigin.BORN }, dao.origins().map { it.country to it.kind })
+        assertEquals("quatro buscas e duas de cidades", 6, asked)
+        asked = 0; finder().run(); assertEquals("feito uma vez só", 0, asked)
         db.close()
     }
 

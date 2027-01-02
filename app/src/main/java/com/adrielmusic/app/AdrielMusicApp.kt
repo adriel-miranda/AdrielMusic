@@ -17,6 +17,10 @@ import com.adrielmusic.app.data.MIGRATION_8_9
 import com.adrielmusic.app.data.MIGRATION_10_11
 import com.adrielmusic.app.data.MIGRATION_11_12
 import com.adrielmusic.app.data.MIGRATION_12_13
+import com.adrielmusic.app.data.MIGRATION_13_14
+import com.adrielmusic.app.data.RhythmFinder
+import com.adrielmusic.app.playback.SongRhythm
+import com.adrielmusic.app.playback.SongShrinker
 import com.adrielmusic.app.data.MIGRATION_9_10
 import com.adrielmusic.app.data.AutoBackup
 import com.adrielmusic.app.data.PickedFolder
@@ -64,11 +68,11 @@ class AdrielMusicApp : Application() {
     val onScreen = MutableStateFlow(false)
     val settings by lazy { SettingsStore(this) }
     val repository by lazy {
-        val db = Room.databaseBuilder(this, MusicDatabase::class.java, "music.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13).build()
+        val db = Room.databaseBuilder(this, MusicDatabase::class.java, "music.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14).build()
         MusicRepository(this, db.dao(), scope)
     }
     val driveAccess by lazy { DriveAccess(this) }
-    val drive by lazy { DriveSongs(this, repository, DriveApi(driveAccess::token), { settings.settings.value }) }
+    val drive by lazy { DriveSongs(this, repository, DriveApi(driveAccess::token), { settings.settings.value }, SongShrinker(this)::shrink, ::isRested) }
     val autoBackup by lazy { AutoBackup(settings, { repository.saveBackup(it, settings.export(), withAudio = false) {} }, { PickedFolder(this, it.toUri()) }) }
     val genres by lazy { GenreFinder(repository.dao, repository::readGenre, GenreSearch::ofArtists, { settings.settings.value.findGenres }, { settings.settings.value.hearGenres }, { SongGenre(this) }, DeezerGenres(GenreSearch::ofArtists)::of) }
     private val translator by lazy { LyricsTranslator(this) }
@@ -91,6 +95,9 @@ class AdrielMusicApp : Application() {
             lines?.let { text.lines().joinToString("\n") { line -> it[line.trim()] ?: line } }
         })
     }
+    /** O que gasta bateria sem ninguém pedir espera a economia de bateria acabar. */
+    private fun isRested() = !getSystemService(PowerManager::class.java).isPowerSaveMode
+    val rhythms by lazy { RhythmFinder(repository.dao, SongRhythm(this), { settings.settings.value.findRhythm && isRested() }) }
     val origins by lazy {
         OriginFinder(repository.dao, settings.settings.map { it.findCountries }, { name -> repository.dao.allSongs().let { songs -> artists.of(name, artistClues(songs, name), songsWithArtist(songs, name).map { it.title }) } })
     }

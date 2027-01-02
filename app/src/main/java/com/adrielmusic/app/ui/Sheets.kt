@@ -66,6 +66,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -82,6 +83,9 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
 import com.adrielmusic.app.data.GenreHint
+import com.adrielmusic.app.data.KeptOffline
+import androidx.compose.material.icons.rounded.DownloadForOffline
+import androidx.compose.material.icons.rounded.OfflinePin
 import com.adrielmusic.app.data.LanguageState
 import com.adrielmusic.app.data.languageName
 import com.adrielmusic.app.data.MusicRepository
@@ -151,6 +155,16 @@ fun SongMenu(
         SheetAction(Icons.AutoMirrored.Rounded.QueueMusic, "Adicionar à fila", onClick = action { vm.addToQueue(song) })
         SheetAction(Icons.AutoMirrored.Rounded.PlaylistAdd, "Adicionar a uma playlist", onClick = action { onAddToPlaylist(song) })
         SheetAction(Icons.Rounded.AutoAwesome, "Parecidas com esta", "Uma playlist pronta com o que você já tem", onClick = action { onSimilar(song) })
+        val driveSettings by vm.settings.collectAsStateWithLifecycle()
+        val keptItems by vm.keptItems.collectAsStateWithLifecycle()
+        if (driveSettings.driveAccount.isNotEmpty()) {
+            val item = KeptOffline.song(song.fileKey)
+            val kept = item in keptItems
+            SheetAction(
+                if (kept) Icons.Rounded.OfflinePin else Icons.Rounded.DownloadForOffline, if (kept) "Não manter mais offline" else "Manter offline",
+                if (kept) null else "Fica sempre no celular, com a qualidade original", onClick = action { vm.keepOffline(item, "“${song.title}”", !kept) },
+            )
+        }
         SheetAction(
             if (song.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
             if (song.isFavorite) "Tirar dos favoritos" else "Favoritar", onClick = action { vm.toggleFavorite(song) },

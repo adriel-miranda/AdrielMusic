@@ -24,6 +24,9 @@ Reprodutor de músicas para Android que toca os arquivos do celular, sem interne
 - **Som**: equalizador, transição suave, volume equilibrado, velocidade e timer para dormir.
 - **Tela própria para televisão**, com capa, letra e próximas músicas.
 - **Ouvir no computador**: um programa para Windows toca as músicas do celular pelo Wi-Fi de casa.
+- **Músicas no Google Drive**, com versões menores no celular para tocar sem internet e a opção de cuidar de tudo sozinho.
+- **Modo treino**: escolhe as músicas pelo ritmo e pela duração.
+- **Tocar sem parar**: quando a fila acaba, entram músicas parecidas da biblioteca.
 - **Gêneros e idiomas** descobertos sozinhos, com mais de 40 variações de rock, o rap de anime e o palpite de uma IA que ouve a música no aparelho.
 - **Biografia e foto do artista**, créditos e atalho para o clipe no próprio player.
 - **Mini player sobre outros apps**, opcional.
@@ -174,7 +177,13 @@ O que sai da biblioteca não volta nas buscas, nem com o arquivo renomeado ou em
 
 O Início traz **Feitas para você** (`data/Mixes.kt`): mais ouvidas do mês, parecidas com a que você mais tocou, um mix para cada gênero e idioma com músicas suficientes e as esquecidas há meses. São montados no celular, sem internet, e mudam uma vez por dia; o menu do mix o guarda como playlist. No menu de cada música, **Parecidas com esta** faz uma lista a partir dela.
 
+**Tocar sem parar** (Configurações > Reprodução) põe músicas parecidas da biblioteca quando a última da fila começa. Não age com a repetição ligada nem com o timer até o fim da música.
+
 A pesquisa também procura nas letras guardadas (`data/LyricsIndex.kt`): primeiro o trecho exato, depois versos próximos com a maioria das palavras, para quem lembra só de um pedaço.
+
+### Modo treino
+
+O celular ouve três trechos de cada música uma única vez (`playback/SongRhythm.kt`) e mede as batidas por minuto e a agitação. Nada é enviado, e a medição pausa na economia de bateria. Em **Início > Modo treino**, a pessoa escolhe o ritmo (leve, médio, forte ou crescente) e a duração; quem decide a ordem é a agitação, comparada com o resto da biblioteca. As batidas aparecem como referência: em algumas músicas o número pode sair pela metade, em dobro ou errado, e naquelas sem batida clara ele não aparece.
 
 ### Arrumar nomes e capas
 
@@ -187,6 +196,12 @@ O app aparece na tela do carro com quatro abas (Para você, Playlists, Artistas 
 ### Músicas no Google Drive
 
 Em **Configurações > Músicas no Google Drive** (`drive/`), as músicas vão para uma pasta do Drive da pessoa, só no Wi-Fi. **Liberar espaço no celular** confere no Drive que cada uma está lá e só então tira do celular, com a confirmação do Android. Ao tocar, o app baixa a música inteira, adianta a próxima e guarda as últimas até o limite escolhido. **Trazer todas de volta** desfaz tudo. Com a cópia de segurança, elas se completam: em um celular novo, restaurar a cópia e entrar na mesma conta do Drive traz playlists, favoritos e músicas, uma de cada.
+
+Para ouvir sem internet há dois caminhos. **Versões menores para ouvir offline** guarda no celular uma cópia AAC de 96 kbps de cada música que está no Drive (`playback/SongShrinker.kt`), cerca de 2,5 MB cada. Ao tocar, a original do Drive tem preferência; a menor entra sem internet, nos dados móveis quando a pessoa não os liberou ou quando a original demora mais de 8 segundos (`playback/DriveSource.kt`). Com ela ligada, **Liberar espaço** só tira do celular as que já têm a cópia, e **Trazer todas de volta** sempre baixa as originais. **Manter offline**, no menu de cada música, das playlists e das favoritas, baixa o arquivo original no Wi-Fi e o guarda fora do limite de espaço; o que entra na playlist depois entra também.
+
+**Cuidar das músicas sozinho** junta tudo: a música nova do celular entra na biblioteca, vai para o Drive, ganha a versão menor e só então a original sai. Para apagar das pastas do celular sem perguntar, o Android pede a permissão especial **Gerenciar mídia** (Android 12 ou mais novo), que a pessoa liga se quiser; isso só acontece com o app aberto.
+
+Com o app fechado, o envio, os downloads marcados e as versões menores continuam enquanto o celular carrega no Wi-Fi (`drive/DriveJob.kt`). O Android decide a hora e a duração de cada rodada; depois de reiniciar o celular, volta quando o app é aberto.
 
 A permissão pedida é `drive.file`: o app só enxerga os arquivos que ele mesmo mandou. Por isso, músicas postas na pasta por outro meio não aparecem. Cada arquivo enviado é conferido pela soma MD5.
 
@@ -248,7 +263,7 @@ As que continuam sem idioma são **ouvidas por uma IA dentro do app** (`playback
 
 **Biblioteca > Países** mostra os artistas em um mapa-múndi (`ui/WorldMap.kt`, `ui/screens/WorldScreens.kt`). O número em cada país é o de artistas; o mapa aumenta com dois dedos, com o toque duplo ou com os botões, e uma ilha pequena aceita o toque ao lado dela. Tocar no país abre a lista de quem nasceu lá, com foto e biografia.
 
-O país vem do [MusicBrainz](https://musicbrainz.org) (`online/OriginFinder.kt`): a cidade em que a pessoa nasceu, subindo até o país, ou aquela em que o grupo se formou. Se o nascimento não está lá, vale o país da carreira, e a tela diz isso. Quem não está no acervo é procurado na biografia, que diz "cantora brasileira". Em grupos e bandas, a lista e a página do artista mostram cada integrante com o país, o que toca e se ainda faz parte. Só os nomes são enviados. O lápis corrige ou escolhe o país à mão, e essa escolha não muda sozinha. Desliga em **Configurações > Descobrir o país dos artistas**.
+O país vem do [MusicBrainz](https://musicbrainz.org) (`online/OriginFinder.kt`): a cidade em que a pessoa nasceu, subindo até o país, ou aquela em que o grupo se formou. Se o nascimento não está lá, vale o país da carreira, e a tela diz isso. Quem não está no acervo é procurado na biografia, que diz "cantora brasileira". Em grupos e bandas, a lista e a página do artista mostram cada integrante com o país, o que toca e se ainda faz parte. Só os nomes são enviados. O lápis corrige ou escolhe o país à mão, e essa escolha não muda sozinha. Desliga em **Configurações > Descobrir o país dos artistas**. O acervo aceita um pedido por segundo; por isso, o país de todos vem primeiro, 25 artistas por pedido, e a cidade exata e os integrantes chegam depois. O que já foi achado fica guardado se o app fechar no meio.
 
 Os contornos são do [Natural Earth](https://www.naturalearthdata.com), de domínio público, na projeção de Robinson. `tools/mapa.py` gera o arquivo `assets/mundo.bin`.
 
@@ -350,6 +365,7 @@ windows/
 | Serviço em primeiro plano, manter ativo | Continuar tocando com a tela apagada |
 | Internet e estado da rede | Pesquisar, ouvir prévias, baixar músicas, buscar letras, gêneros, países, biografias e fotos de artistas, baixar o tradutor e, no Wi-Fi, a IA que escreve letras e, se você ligar, atender o computador |
 | Sobrepor a outros apps | Só para o mini player sobre os outros apps, se você ligar e autorizar |
+| Gerenciar mídia | Só com **Cuidar das músicas sozinho** ligado e se você autorizar: tirar das pastas do celular, sem perguntar a cada vez, as músicas que já estão no seu Drive |
 | Dispositivos conectados em primeiro plano, Wi-Fi multicast | Só com **Ouvir no computador** ligado, para o computador ouvir com a tela do celular apagada |
 
 ## Privacidade

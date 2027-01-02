@@ -98,3 +98,20 @@ fun similarTo(song: Song, songs: List<Song>, listens: List<Listen>, random: Rand
     val (chosen, extra) = scored.map { it.first }.partition { byArtist.merge(it.artist.lowercase(), 1, Int::plus)!! <= SAME_ARTIST }
     return listOf(song) + (chosen + extra).take(limit - 1).shuffled(random)
 }
+
+/**
+ * O que toca quando a fila acaba: parecidas com a última que ainda não estavam na fila e, se faltarem, outras da biblioteca, com
+ * mais chance para as favoritas e as do mesmo idioma. Com a biblioteca toda na fila, voltam as que tocaram há mais tempo.
+ */
+fun continuation(last: Song, queue: List<Long>, songs: List<Song>, listens: List<Listen>, random: Random = Random.Default, count: Int = 20): List<Song> {
+    val used = queue.toHashSet() + last.id
+    var fresh = songs.filter { it.id !in used }
+    if (fresh.isEmpty()) {
+        val recent = queue.takeLast(songs.size / 2).toHashSet() + last.id
+        fresh = songs.filter { it.id !in recent }
+    }
+    val alike = similarTo(last, fresh, listens, random, count + 1).drop(1)
+    val chosen = alike.mapTo(HashSet()) { it.id }
+    val others = fresh.filter { it.id !in chosen }.map { it to random.nextDouble() * ((if (it.isFavorite) 2 else 1) + if (last.language.isNotEmpty() && it.language == last.language) 2 else 0) }
+    return alike + others.sortedByDescending { it.second }.take(count - alike.size).map { it.first }
+}

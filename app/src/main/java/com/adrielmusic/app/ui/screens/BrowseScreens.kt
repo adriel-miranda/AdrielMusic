@@ -126,6 +126,7 @@ import com.adrielmusic.app.ui.searchable
 import com.adrielmusic.app.data.Genre
 import com.adrielmusic.app.data.LyricsIndex
 import com.adrielmusic.app.data.Mix
+import com.adrielmusic.app.data.WORKOUT_MIN
 import com.adrielmusic.app.data.WorldArtists
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.runtime.produceState
@@ -153,7 +154,7 @@ class SongActions(
 )
 
 @Composable
-private fun SongItem(
+internal fun SongItem(
     songs: List<Song>, index: Int, actions: SongActions, modifier: Modifier = Modifier, handle: (@Composable () -> Unit)? = null,
 ) {
     val song = songs[index]
@@ -172,7 +173,7 @@ fun HomeScreen(
     onScan: () -> Unit, onPickFiles: () -> Unit, onImport: () -> Unit, onStats: () -> Unit, onTopSongs: (LocalDate) -> Unit, onYear: (Int) -> Unit, onPlayTop: (List<TopSong>, Int) -> Unit,
     onSearch: () -> Unit, onSettings: () -> Unit, onResume: () -> Unit, onFavorites: () -> Unit, onLibrary: (LibraryFilter) -> Unit,
     onPlaylists: () -> Unit, onPlaylist: (Long) -> Unit, onArtist: (Artist) -> Unit, onAlbum: (Album) -> Unit,
-    mixes: List<Mix> = emptyList(), onMix: (Mix) -> Unit = {},
+    mixes: List<Mix> = emptyList(), onMix: (Mix) -> Unit = {}, onWorkout: () -> Unit = {},
 ) {
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -211,6 +212,7 @@ fun HomeScreen(
                     Shelf(mixes, { it.id }) { m -> Cover(m.artworkPath, m.name, m.name, songCount(m.songs.size), Modifier.width(138.dp), Icons.Rounded.AutoAwesome) { onMix(m) } }
                 }
             }
+            if (library.songs.size >= WORKOUT_MIN) item { WorkoutCard(onWorkout) }
             // Em dezembro e janeiro, a retrospectiva do ano ganha destaque.
             val today = LocalDate.now()
             val retrospective = when (today.monthValue) { 12 -> today.year; 1 -> today.year - 1; else -> null }

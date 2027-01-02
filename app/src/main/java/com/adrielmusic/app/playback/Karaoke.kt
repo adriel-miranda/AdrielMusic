@@ -199,10 +199,10 @@ open class KaraokeMaker(private val context: Context) {
                     WavWriter(guide, VoiceSeparator.SAMPLE_RATE).use { wav ->
                         val resample = SonicAudioProcessor().apply { setOutputSampleRateHz(VoiceSeparator.SAMPLE_RATE) }
                         val separate = SeparationProcessor(model::mask, wav::write) { onProgress((it.toFloat() / total).coerceAtMost(1f) * 0.95f) }
-                        export(song.uri, listOf(resample, separate), withoutVoice, thread)
+                        exportAudio(context, song.uri, listOf(resample, separate), withoutVoice, thread, BITRATE)
                     }
                 }
-                export(guide.toUri().toString(), emptyList(), lowVoice, thread)
+                exportAudio(context, guide.toUri().toString(), emptyList(), lowVoice, thread, BITRATE)
                 onProgress(1f)
             }
         } finally {
@@ -211,27 +211,29 @@ open class KaraokeMaker(private val context: Context) {
         }
     }
 
-    private suspend fun export(uri: String, processors: List<AudioProcessor>, target: File, thread: HandlerThread) = suspendCancellableCoroutine { done ->
-        val item = EditedMediaItem.Builder(MediaItem.fromUri(uri)).setRemoveVideo(true).setEffects(Effects(processors, emptyList())).build()
-        val transformer = Transformer.Builder(context).setLooper(thread.looper).setAudioMimeType(MimeTypes.AUDIO_AAC)
-            // Cada bloco leva o tempo que a rede precisar.
-            .setMaxDelayBetweenMuxerSamplesMs(C.TIME_UNSET)
-            .setEncoderFactory(DefaultEncoderFactory.Builder(context).setRequestedAudioEncoderSettings(AudioEncoderSettings.Builder().setBitrate(BITRATE).build()).build())
-            .setAssetLoaderFactory(DefaultAssetLoaderFactory(
-                context, DefaultDecoderFactory.Builder(context).build(), Clock.DEFAULT,
-                DefaultMediaSourceFactory(context, seekableExtractors()), DataSourceBitmapLoader(context),
-            ))
-            .addListener(object : Transformer.Listener {
-                override fun onCompleted(composition: Composition, exportResult: ExportResult) = done.resume(Unit)
-                override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) = done.resumeWithException(IOException(exportException))
-            }).build()
-        done.invokeOnCancellation { Handler(thread.looper).post { runCatching { transformer.cancel() } } }
-        transformer.start(item, target.path)
-    }
-
     private companion object {
         const val BITRATE = 160_000
     }
+}
+
+/** Grava o som de [uri] em AAC, passando pelos [processors]. Precisa rodar na [thread]. */
+@OptIn(UnstableApi::class)
+internal suspend fun exportAudio(context: Context, uri: String, processors: List<AudioProcessor>, target: File, thread: HandlerThread, bitrate: Int) = suspendCancellableCoroutine { done ->
+    val item = EditedMediaItem.Builder(MediaItem.fromUri(uri)).setRemoveVideo(true).setEffects(Effects(processors, emptyList())).build()
+    val transformer = Transformer.Builder(context).setLooper(thread.looper).setAudioMimeType(MimeTypes.AUDIO_AAC)
+        // Cada bloco leva o tempo que a rede precisar.
+        .setMaxDelayBetweenMuxerSamplesMs(C.TIME_UNSET)
+        .setEncoderFactory(DefaultEncoderFactory.Builder(context).setRequestedAudioEncoderSettings(AudioEncoderSettings.Builder().setBitrate(bitrate).build()).build())
+        .setAssetLoaderFactory(DefaultAssetLoaderFactory(
+            context, DefaultDecoderFactory.Builder(context).build(), Clock.DEFAULT,
+            DefaultMediaSourceFactory(context, seekableExtractors()), DataSourceBitmapLoader(context),
+        ))
+        .addListener(object : Transformer.Listener {
+            override fun onCompleted(composition: Composition, exportResult: ExportResult) = done.resume(Unit)
+            override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) = done.resumeWithException(IOException(exportException))
+        }).build()
+    done.invokeOnCancellation { Handler(thread.looper).post { runCatching { transformer.cancel() } } }
+    transformer.start(item, target.path)
 }
 
 /** Áudio sem compressão, estéreo de 16 bits, gravado aos poucos. */

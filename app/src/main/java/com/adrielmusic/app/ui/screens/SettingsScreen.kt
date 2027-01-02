@@ -91,6 +91,7 @@ fun SettingsScreen(
             Action("Ouvir no computador", if (computersOn) "Ligado" else "Toque suas músicas no Windows pelo Wi-Fi de casa", onComputer)
             Action("Ver na televisão", "Capa, letra e próximas músicas em tela cheia, com o som na televisão", onTv)
             Choice("Transição suave entre músicas", listOf(0, 2, 4, 6, 8, 12), settings.crossfade, { if (it == 0) "Desligada" else "$it s" }) { v -> update { it.copy(crossfade = v) } }
+            Toggle("Tocar sem parar", "Quando a fila acaba, continua com músicas parecidas da sua biblioteca", settings.keepPlaying) { v -> update { it.copy(keepPlaying = v) } }
             Toggle("Volume equilibrado", "Abaixa as músicas gravadas muito altas, para todas tocarem parecido", settings.evenVolume) { v -> update { it.copy(evenVolume = v) } }
             Toggle("Letra acompanhando a música", "Mostra os versos no player. Procura no LRCLIB pelo título e artista", settings.liveLyrics) { v -> update { it.copy(liveLyrics = v) } }
             Toggle("Pular silêncio", "Encurta trechos sem som dentro das músicas", settings.skipSilence) { v -> update { it.copy(skipSilence = v) } }
@@ -107,6 +108,7 @@ fun SettingsScreen(
             Toggle("Descobrir o país dos artistas", "Envia só o nome do artista ao MusicBrainz e, se ele não estiver lá, aos acervos de biografias. Aparece em Biblioteca, Países", settings.findCountries) { v -> update { it.copy(findCountries = v) } }
             Toggle("Descobrir o idioma pela letra", "Procura a letra de cada música no LRCLIB, com o título e o artista. A língua é reconhecida no celular", settings.findLanguages) { v -> update { it.copy(findLanguages = v) } }
             Toggle("Descobrir o idioma ouvindo a música", "Uma IA dentro do app ouve as que ficaram sem letra, com o app aberto. Pausa na economia de bateria. Nada é enviado", settings.hearLanguages) { v -> update { it.copy(hearLanguages = v) } }
+            Toggle("Medir o ritmo das músicas", "Para o modo treino. Feito no celular, uma vez por música. Pausa na economia de bateria. Nada é enviado", settings.findRhythm) { v -> update { it.copy(findRhythm = v) } }
             Toggle("Colocar a letra sozinho", "Procura a letra de todas as músicas no LRCLIB. Se não achar pelo nome do arquivo, pergunta à Deezer o nome oficial. O título e o artista são enviados", settings.findLyrics) { v -> update { it.copy(findLyrics = v) } }
             Toggle("Escrever a letra com IA", "Quando ninguém tem a letra, o celular ouve a música e escreve, com alguns erros. Baixa a IA uma vez (${megabytes(SpeechPack.WRITER.bytes)}), só no Wi-Fi. Pausa na economia de bateria. O som não é enviado", settings.writeLyrics) { v -> update { it.copy(writeLyrics = v) } }
             Action("Escolher arquivos", "Adicione uma ou várias músicas", onPickFiles)

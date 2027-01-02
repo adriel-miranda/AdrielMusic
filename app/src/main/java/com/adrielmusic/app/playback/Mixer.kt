@@ -1,5 +1,6 @@
 package com.adrielmusic.app.playback
 
+import com.adrielmusic.app.AdrielMusicApp
 import android.content.Context
 import android.os.SystemClock
 import androidx.annotation.OptIn
@@ -174,7 +175,7 @@ class Mixer(
     private fun prepareTail(positionMs: Long): ExoPlayer {
         // Em MP3 de taxa variável, o índice deixa a posição exata.
         val extractors = DefaultExtractorsFactory().setMp3ExtractorFlags(Mp3Extractor.FLAG_ENABLE_INDEX_SEEKING)
-        return ExoPlayer.Builder(context, equalizedRenderers(context, eq, voice, main = false)).setMediaSourceFactory(DefaultMediaSourceFactory(context, extractors))
+        return ExoPlayer.Builder(context, equalizedRenderers(context, eq, voice, main = false)).setMediaSourceFactory(DefaultMediaSourceFactory(DriveSource.Factory(context, (context.applicationContext as AdrielMusicApp).drive, waits = false), extractors))
             // O foco de áudio já é do tocador principal.
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), false)
             .build().apply {

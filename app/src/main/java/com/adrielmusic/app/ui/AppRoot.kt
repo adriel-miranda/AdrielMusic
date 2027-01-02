@@ -1,5 +1,9 @@
 package com.adrielmusic.app.ui
 
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import android.app.Activity
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Language
 import com.adrielmusic.app.data.Genre
@@ -110,6 +114,9 @@ import com.adrielmusic.app.ui.screens.StatsDetail
 import com.adrielmusic.app.ui.screens.StatsDetailScreen
 import com.adrielmusic.app.ui.screens.StatsScreen
 import com.adrielmusic.app.data.Mix
+import com.adrielmusic.app.data.KeptOffline
+import com.adrielmusic.app.drive.isAway
+import com.adrielmusic.app.ui.screens.WorkoutScreen
 import com.adrielmusic.app.data.Span
 import com.adrielmusic.app.data.comparable
 import com.adrielmusic.app.ui.screens.BandMembers
@@ -189,6 +196,17 @@ fun AppRoot(
     val bandMembers by vm.bandMembers.collectAsStateWithLifecycle()
     val world by vm.world.collectAsStateWithLifecycle()
     val mixes by vm.mixes.collectAsStateWithLifecycle()
+    val keptItems by vm.keptItems.collectAsStateWithLifecycle()
+    val erase = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { vm.filesErased(it.resultCode == Activity.RESULT_OK) }
+    val autoErase by vm.autoErase.collectAsStateWithLifecycle()
+    LaunchedEffect(autoErase) {
+        val ask = autoErase ?: return@LaunchedEffect
+        vm.autoErase.value = null
+        runCatching { erase.launch(IntentSenderRequest.Builder(ask.intentSender).build()) }
+    }
+    /** Só há o que manter offline quando as músicas podem sair do celular. */
+    fun offlineMenu(item: String, name: String) = if (settings.driveAccount.isEmpty()) emptyList() else (item in keptItems).let { on -> listOf((if (on) "Não manter mais offline" else "Manter offline") to { vm.keepOffline(item, name, !on) }) }
+    fun offlineText(item: String, songs: List<Song>) = if (settings.driveAccount.isEmpty() || item !in keptItems) "" else songs.count { it.isAway }.let { away -> if (away == 0) "\nDisponível offline" else "\nOffline: ${songs.size - away} de ${songs.size}" }
     val goals by vm.goals.collectAsStateWithLifecycle()
     val backupWork by vm.backupWork.collectAsStateWithLifecycle()
     val restored by vm.restored.collectAsStateWithLifecycle()
@@ -254,7 +272,7 @@ fun AppRoot(
                         library, playlists, listening, goals, settings.monthGoal, { nav.navigate("goals") }, actions(), importActions.scanDevice, importActions.pickFiles, { showImport = true },
                         { nav.openTab(Tab.STATS) }, { openStats(Span.MONTH, it, StatsDetail.SONGS) }, { nav.navigate("year/$it") }, ::playTop, { nav.navigate("search") }, { nav.navigate("settings") }, vm.player::togglePlay, { nav.navigate("favorites") },
                         ::openLibrary, { nav.openTab(Tab.PLAYLISTS) }, { nav.navigate("playlist/$it") }, { openArtist(it.name) }, { openAlbum(it.key) },
-                        mixes, { nav.navigate("mix?id=${Uri.encode(it.id)}") },
+                        mixes, { nav.navigate("mix?id=${Uri.encode(it.id)}") }, { nav.navigate("workout") },
                     )
                 }
                 composable("mix?id={id}", listOf(navArgument("id") { type = NavType.StringType; defaultValue = "" })) { entry ->
@@ -269,6 +287,10 @@ fun AppRoot(
                         val mix by produceState<Mix?>(null, song.id) { value = Mix("", "Parecidas com “${song.title}”", "Pelo gênero, artista, idioma e o que você ouve junto", vm.similar(song)) }
                         mix?.let { MixScreen(it, library, actions(), nav::navigateUp) { name, songs -> vm.createPlaylist(name, songs) {} } }
                     }
+                }
+                composable("workout") {
+                    val rhythms by vm.rhythms.collectAsStateWithLifecycle()
+                    WorkoutScreen(library, rhythms, settings.findRhythm, actions(), vm::workoutSongs, nav::navigateUp, { on -> vm.updateSettings { it.copy(findRhythm = on) } }) { name, songs -> vm.createPlaylist(name, songs) {} }
                 }
                 composable("tidy") {
                     val tidying by vm.tidying.collectAsStateWithLifecycle()
@@ -368,8 +390,8 @@ fun AppRoot(
                 }
                 composable("favorites") {
                     DetailScreen(
-                        "Favoritas", songCount(library.favorites.size), null, Icons.Rounded.Favorite, library.favorites, actions(),
-                        nav::navigateUp, emptyText = "Toque no coração de uma música para guardá-la aqui.",
+                        "Favoritas", songCount(library.favorites.size) + offlineText(KeptOffline.FAVORITES, library.favorites), null, Icons.Rounded.Favorite, library.favorites, actions(),
+                        nav::navigateUp, emptyText = "Toque no coração de uma música para guardá-la aqui.", menuItems = offlineMenu(KeptOffline.FAVORITES, "Tudo nas favoritas"),
                     )
                 }
                 composable("artist?name={name}", listOf(navArgument("name") { type = NavType.StringType; defaultValue = "" })) { entry ->
@@ -437,10 +459,10 @@ fun AppRoot(
                     val summary = playlists.firstOrNull { it.id == id }
                     val name = summary?.name.orEmpty()
                     DetailScreen(
-                        name, songCount(songs.size) + if (songs.isEmpty()) "" else " · " + formatDuration(songs.sumOf { it.playMs }), summary?.artworkPath, Icons.AutoMirrored.Rounded.QueueMusic, songs,
+                        name, songCount(songs.size) + if (songs.isEmpty()) "" else " · " + formatDuration(songs.sumOf { it.playMs }) + offlineText(KeptOffline.playlist(id), songs), summary?.artworkPath, Icons.AutoMirrored.Rounded.QueueMusic, songs,
                         actions(PlaylistContext(id)), nav::navigateUp,
                         emptyText = if (id in waiting) "Nenhuma música desta lista está no celular ainda." else "Esta playlist ainda está vazia.",
-                        menuItems = listOf("Editar nome e capa" to { editing = id }, "Excluir playlist" to { deleting = id to name }),
+                        menuItems = offlineMenu(KeptOffline.playlist(id), "“$name”") + listOf("Editar nome e capa" to { editing = id }, "Excluir playlist" to { deleting = id to name }),
                         onAddSongs = { nav.navigate("playlist/$id/add") }, onReorder = { vm.reorderPlaylist(id, it) },
                         waiting = waiting[id]?.size ?: 0, onWaiting = { nav.navigate("playlist/$id/waiting") },
                     )

@@ -26,7 +26,8 @@ import com.adrielmusic.app.MainActivity
 import com.adrielmusic.app.data.Listen
 import com.adrielmusic.app.data.SavedQueue
 import com.adrielmusic.app.data.Song
-import com.adrielmusic.app.drive.isAway
+import com.adrielmusic.app.data.continuation
+import com.adrielmusic.app.drive.isInDrive
 import com.adrielmusic.app.floating.FloatingPlayer
 import com.adrielmusic.app.widget.PlayerWidget
 import com.google.common.collect.ImmutableList
@@ -45,6 +46,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.guava.future
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
@@ -79,7 +81,7 @@ class PlaybackService : MediaLibraryService() {
     override fun onCreate() {
         super.onCreate()
         player = ExoPlayer.Builder(this, equalizedRenderers(this, eq, app.karaoke.voice, main = true))
-            .setMediaSourceFactory(DefaultMediaSourceFactory(this, seekableExtractors()))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(DriveSource.Factory(this, app.drive), seekableExtractors()))
             .setAudioAttributes(
                 AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
                 /* handleAudioFocus = */ true,
@@ -125,6 +127,8 @@ class PlaybackService : MediaLibraryService() {
                 if (player.isPlaying) {
                     savePosition()
                     listens.tick(durationMs)
+                    // Quem limpou a fila só recebe outras perto do fim da música.
+                    if (durationMs > 0 && durationMs - player.currentPosition < 25_000) keepPlaying(0)
                 }
             }
         }
@@ -210,7 +214,30 @@ class PlaybackService : MediaLibraryService() {
         nextJob = scope.launch {
             // Quem está pulando músicas não precisa baixar todas.
             delay(4_000)
-            app.repository.songsInOrder(listOf(next)).firstOrNull()?.takeIf { it.isAway }?.let { app.drive.prepare(it.uri) }
+            app.repository.songsInOrder(listOf(next)).firstOrNull()?.takeIf { it.isInDrive }?.let { app.drive.prepare(it.uri) }
+        }
+    }
+
+    private var moreJob: Job? = null
+
+    /** Na última da fila, põe músicas parecidas depois dela. */
+    private fun keepPlaying(afterMs: Long) {
+        fun isEnding() = app.settings.settings.value.keepPlaying && player.mediaItemCount > 0 && player.repeatMode == Player.REPEAT_MODE_OFF &&
+            player.nextMediaItemIndex == C.INDEX_UNSET && app.sleepTimer.state.value != SleepTimer.EndOfSong
+        if (moreJob?.isActive == true && afterMs == 0L) return
+        moreJob?.cancel()
+        if (!isEnding()) return
+        moreJob = scope.launch {
+            delay(afterMs)
+            val id = player.currentMediaItem?.mediaId?.toLongOrNull() ?: return@launch
+            val queue = (0 until player.mediaItemCount).mapNotNull { player.getMediaItemAt(it).mediaId.toLongOrNull() }
+            val more = withContext(Dispatchers.Default) {
+                val songs = app.repository.dao.allSongs()
+                val last = songs.firstOrNull { it.id == id } ?: return@withContext emptyList()
+                val missing = app.repository.missing.value
+                continuation(last, queue, songs.filter { it.id !in missing && app.drive.canPlayNow(it) }, app.repository.dao.allListens())
+            }
+            if (isEnding() && player.currentMediaItem?.mediaId == id.toString()) player.addToQueue(more.map { it.toPlayingItem() }, next = false)
         }
     }
 
@@ -271,6 +298,7 @@ class PlaybackService : MediaLibraryService() {
             playing.value = mediaItem?.mediaId?.toLongOrNull()
             updateLevel()
             prepareNext()
+            keepPlaying(3_000)
             app.karaoke.voice.songChanged()
             reduceVoice()
         }
@@ -314,9 +342,20 @@ class PlaybackService : MediaLibraryService() {
                 return
             }
             consecutiveErrors++
-            if (player.hasNextMediaItem() && consecutiveErrors < player.mediaItemCount) {
-                player.seekToNextMediaItem()
-                player.prepare()
+            scope.launch {
+                // O arquivo pode ter saído do celular depois de entrar na fila: ela passa a usar o endereço novo, do mesmo ponto.
+                app.repository.refreshAvailability()
+                val queue = (0 until player.mediaItemCount).map(player::getMediaItemAt)
+                val songs = app.repository.songsInOrder(queue.mapNotNull { it.mediaId.toLongOrNull() }.distinct())
+                val moved = item != null && songs.any { it.id.toString() == item.mediaId && it.uri != item.localConfiguration?.uri.toString() }
+                if (player.playerError == null || player.currentMediaItem?.mediaId != item?.mediaId) return@launch
+                if (moved) {
+                    refresh(songs)
+                    player.prepare()
+                } else if (player.hasNextMediaItem() && consecutiveErrors < player.mediaItemCount) {
+                    player.seekToNextMediaItem()
+                    player.prepare()
+                }
             }
         }
     }

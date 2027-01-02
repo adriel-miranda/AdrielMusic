@@ -20,6 +20,8 @@
 
     <!-- Pedidas somente ao tocar em "Buscar no celular" -->
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+    <!-- Só vale se a pessoa ligar nas configurações do Android: tirar do celular, sem perguntar, as músicas que já estão no Drive -->
+    <uses-permission android:name="android.permission.MANAGE_MEDIA" />
     <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
@@ -80,6 +82,9 @@
 
         <!-- Cópia de segurança semanal, só se a pessoa escolher uma pasta. Apenas o Android pode chamar -->
         <service android:name=".data.AutoBackupJob" android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <!-- Continua o envio ao Google Drive com o app fechado, no Wi-Fi e carregando. Apenas o Android pode chamar -->
+        <service android:name=".drive.DriveJob" android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <service android:name=".pc.ComputerService" android:exported="false" android:foregroundServiceType="connectedDevice" />
 

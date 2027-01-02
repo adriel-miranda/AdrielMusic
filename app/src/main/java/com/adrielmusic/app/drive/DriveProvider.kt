@@ -16,7 +16,7 @@ import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
 
-private const val AUTHORITY = "${BuildConfig.APPLICATION_ID}.drive"
+internal const val AUTHORITY = "${BuildConfig.APPLICATION_ID}.drive"
 
 /** O endereço com que o resto do app lê esta música, como se fosse um arquivo do celular. */
 val DriveFile.uri get() = "content://$AUTHORITY/$driveId" + if (extension.isEmpty()) "" else ".$extension"
@@ -38,7 +38,23 @@ object DriveCache {
         require(id.isNotEmpty() && id.all { it.isLetterOrDigit() || it == '-' || it == '_' })
         return File(requireNotNull(dir).apply { mkdirs() }, id)
     }
-    fun has(uri: String) = dir != null && runCatching { file(idOf(uri)).isFile }.getOrDefault(false)
+    /** As marcadas para ficar sempre no celular e as versões compactadas têm pastas próprias: o limite de espaço não vale para elas. */
+    fun kept(id: String) = beside("drive-sempre", id)
+    fun small(id: String) = beside("drive-menores", id)
+    private fun beside(name: String, id: String) = File(File(requireNotNull(dir).parentFile, name).apply { mkdirs() }, file(id).name)
+
+    /** O arquivo original que já está no celular. */
+    fun original(id: String): File? = kept(id).takeIf { it.isFile } ?: file(id).takeIf { it.isFile }
+    fun best(id: String): File? = original(id) ?: small(id).takeIf { it.isFile }
+    fun isSmall(file: File) = file.parentFile?.name == "drive-menores"
+    fun has(uri: String) = dir != null && runCatching { best(idOf(uri)) != null }.getOrDefault(false)
+    fun forget(id: String) { listOf(file(id), kept(id), small(id)).forEach(File::delete) }
+    val keptFiles get() = listed("drive-sempre")
+    val smallFiles get() = listed("drive-menores")
+    private fun listed(name: String) = dir?.let { File(it.parentFile, name).listFiles() }.orEmpty().filter { it.isFile && '.' !in it.name }
+    fun clearSmall() { dir?.let { File(it.parentFile, "drive-menores").deleteRecursively() } }
+    /** Tudo o que as músicas do Drive ocupam no celular. */
+    val allBytes get() = bytes + (keptFiles + smallFiles).sumOf { it.length() }
     private val files get() = dir?.listFiles().orEmpty().filter { it.isFile && '.' !in it.name }
     val bytes get() = files.sumOf { it.length() }
 
@@ -72,12 +88,15 @@ class DriveProvider : ContentProvider() {
         return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
     }
 
-    override fun getType(uri: Uri): String = MimeTypeMap.getSingleton().getMimeTypeFromExtension(uri.lastPathSegment.orEmpty().substringAfterLast('.', "")) ?: "audio/mpeg"
+    override fun getType(uri: Uri): String = if (runCatching { DriveCache.best(DriveCache.idOf(uri.toString()))?.let(::isMp4) }.getOrNull() == true) "audio/mp4" else MimeTypeMap.getSingleton().getMimeTypeFromExtension(uri.lastPathSegment.orEmpty().substringAfterLast('.', "")) ?: "audio/mpeg"
+
+    /** A versão compactada é sempre MP4, seja qual for o nome do original. */
+    private fun isMp4(file: File) = file.inputStream().use { input -> ByteArray(8).let { input.read(it) == 8 && String(it, 4, 4, Charsets.US_ASCII) == "ftyp" } }
 
     override fun query(uri: Uri, projection: Array<out String>?, selection: String?, args: Array<out String>?, order: String?): Cursor {
         val columns = projection ?: arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
         return MatrixCursor(columns).apply {
-            addRow(columns.map { when (it) { OpenableColumns.DISPLAY_NAME -> uri.lastPathSegment; OpenableColumns.SIZE -> DriveCache.file(DriveCache.idOf(uri.toString())).takeIf { f -> f.isFile }?.length(); else -> null } })
+            addRow(columns.map { when (it) { OpenableColumns.DISPLAY_NAME -> uri.lastPathSegment; OpenableColumns.SIZE -> DriveCache.best(DriveCache.idOf(uri.toString()))?.length(); else -> null } })
         }
     }
 

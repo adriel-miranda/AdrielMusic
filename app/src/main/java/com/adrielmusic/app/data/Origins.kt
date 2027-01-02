@@ -26,6 +26,8 @@ data class ArtistOrigin(
         const val LINKED = 3
         /** A pessoa que usa o app escolheu. */
         const val CHOSEN = 4
+        /** Em [checkedAt]: já tem o país, mas a cidade e os integrantes ainda vão ser procurados. */
+        const val QUICK = 1L
     }
 }
 
@@ -56,7 +58,7 @@ data class PlacedArtist(val name: String, val origin: ArtistOrigin?, val songs: 
     val detail get() = when (origin?.kind) {
         ArtistOrigin.BORN -> if (origin.place.isEmpty()) "Nasceu neste país" else "Nasceu em ${origin.place}"
         ArtistOrigin.FORMED -> if (origin.place.isEmpty()) "Grupo formado neste país" else "Grupo formado em ${origin.place}"
-        ArtistOrigin.LINKED -> "País da carreira; o de nascimento não foi encontrado"
+        ArtistOrigin.LINKED -> if (origin.checkedAt == ArtistOrigin.QUICK) "País da carreira; procurando o de nascimento" else "País da carreira; o de nascimento não foi encontrado"
         ArtistOrigin.CHOSEN -> "País escolhido por você"
         else -> ""
     }

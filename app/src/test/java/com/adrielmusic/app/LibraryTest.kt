@@ -4,6 +4,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.adrielmusic.app.data.MIGRATION_13_14
 import com.adrielmusic.app.data.MIGRATION_1_2
 import com.adrielmusic.app.data.MIGRATION_2_3
 import com.adrielmusic.app.data.MIGRATION_3_4
@@ -128,7 +129,7 @@ class LibraryTest {
             old.execSQL("INSERT INTO playlist_songs VALUES (3,7,0)")
             old.version = 1
         }
-        val new = Room.databaseBuilder(context, MusicDatabase::class.java, "antigo.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, com.adrielmusic.app.data.MIGRATION_6_7, com.adrielmusic.app.data.MIGRATION_7_8, com.adrielmusic.app.data.MIGRATION_8_9, com.adrielmusic.app.data.MIGRATION_9_10, com.adrielmusic.app.data.MIGRATION_10_11, com.adrielmusic.app.data.MIGRATION_11_12, com.adrielmusic.app.data.MIGRATION_12_13).build()
+        val new = Room.databaseBuilder(context, MusicDatabase::class.java, "antigo.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, com.adrielmusic.app.data.MIGRATION_6_7, com.adrielmusic.app.data.MIGRATION_7_8, com.adrielmusic.app.data.MIGRATION_8_9, com.adrielmusic.app.data.MIGRATION_9_10, com.adrielmusic.app.data.MIGRATION_10_11, com.adrielmusic.app.data.MIGRATION_11_12, com.adrielmusic.app.data.MIGRATION_12_13, MIGRATION_13_14).build()
         assertEquals(true, new.dao().allSongs().single().isFavorite)
         assertEquals("" to com.adrielmusic.app.data.GenreState.NEW, new.dao().allSongs().single().let { it.genre to it.genreState })
         assertEquals("Treino" to 1, new.dao().observePlaylists().first().single().let { it.name to it.songCount })

@@ -321,6 +321,31 @@ interface MusicDao {
     @Query("UPDATE listens SET fileKey = :to WHERE fileKey = :from")
     suspend fun moveListens(from: String, to: String)
 
+    @Query("SELECT * FROM rhythms")
+    suspend fun rhythms(): List<SongRhythmInfo>
+
+    @Query("SELECT * FROM rhythms")
+    fun observeRhythms(): Flow<List<SongRhythmInfo>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun saveRhythm(value: SongRhythmInfo)
+
+    @Query("SELECT item FROM kept_offline")
+    fun observeKept(): Flow<List<String>>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun keepOffline(item: KeptOffline)
+
+    @Query("DELETE FROM kept_offline WHERE item = :item")
+    suspend fun stopKeeping(item: String): Int
+
+    /** Todas as que devem ficar no celular: as marcadas, as das playlists marcadas e, se for o caso, as favoritas. */
+    @Query(KEPT_SONGS)
+    suspend fun keptSongs(): List<Song>
+
+    @Query(KEPT_SONGS)
+    fun observeKeptSongs(): Flow<List<Song>>
+
     /** A música mantida herda playlists, favorito e audições das cópias que vão sair. */
     @Transaction
     suspend fun mergeInto(keep: Song, copies: List<Song>) {
@@ -328,6 +353,7 @@ interface MusicDao {
             movePlaylists(it.id, keep.id)
             moveListEntries(it.id, keep.id)
             moveListens(it.fileKey, keep.fileKey)
+            if (stopKeeping(KeptOffline.song(it.fileKey)) > 0) keepOffline(KeptOffline(KeptOffline.song(keep.fileKey)))
         }
         val favorite = copies.maxOfOrNull { it.favoritedAt } ?: 0
         if (keep.favoritedAt == 0L && favorite > 0) setFavoritedAt(keep.id, favorite)
@@ -438,6 +464,23 @@ interface MusicDao {
 @Entity(tableName = "drive_files")
 data class DriveFile(@PrimaryKey val fileKey: String, val driveId: String, val size: Long, val extension: String, val title: String, val artist: String, val album: String, val durationMs: Long)
 
+/** O que a pessoa marcou para ficar no celular mesmo quando o espaço das músicas do Drive enche. */
+@Entity(tableName = "kept_offline")
+data class KeptOffline(@PrimaryKey val item: String) {
+    companion object {
+        const val FAVORITES = "favoritas"
+        fun playlist(id: Long) = "p:$id"
+        fun song(fileKey: String) = "m:$fileKey"
+    }
+}
+
+private const val KEPT_SONGS = "SELECT * FROM songs WHERE (favoritedAt > 0 AND EXISTS (SELECT 1 FROM kept_offline WHERE item = 'favoritas')) OR 'm:' || fileKey IN (SELECT item FROM kept_offline) " +
+    "OR id IN (SELECT s.songId FROM playlist_songs s JOIN kept_offline k ON k.item = 'p:' || s.playlistId)"
+
+/** O ritmo da música, medido uma única vez. Ver [Rhythm]. */
+@Entity(tableName = "rhythms")
+data class SongRhythmInfo(@PrimaryKey val fileKey: String, val bpm: Int, val energy: Float)
+
 /** Volume percebido da música, medido uma única vez. */
 @Entity(tableName = "loudness")
 data class SongLoudness(@PrimaryKey val fileKey: String, val lufs: Float)
@@ -485,7 +528,7 @@ val Song.askedLyrics get() = "$title\n$artist"
 /** O que já se sabe da letra de cada música, sem trazer os versos. */
 data class LyricsKind(val fileKey: String, val rule: Int)
 
-@Database(entities = [Song::class, Playlist::class, PlaylistSong::class, IgnoredFile::class, Listen::class, ListEntry::class, Lyrics::class, LyricsTry::class, SongLoudness::class, DriveFile::class, ArtistOrigin::class, BandMember::class], version = 13)
+@Database(entities = [Song::class, Playlist::class, PlaylistSong::class, IgnoredFile::class, Listen::class, ListEntry::class, Lyrics::class, LyricsTry::class, SongLoudness::class, DriveFile::class, ArtistOrigin::class, BandMember::class, KeptOffline::class, SongRhythmInfo::class], version = 14)
 abstract class MusicDatabase : RoomDatabase() {
     abstract fun dao(): MusicDao
 }
@@ -596,5 +639,13 @@ val MIGRATION_12_13 = object : Migration(12, 13) {
         db.execSQL("CREATE TABLE IF NOT EXISTS drive_files (fileKey TEXT NOT NULL, driveId TEXT NOT NULL, size INTEGER NOT NULL, extension TEXT NOT NULL, title TEXT NOT NULL, artist TEXT NOT NULL, album TEXT NOT NULL, durationMs INTEGER NOT NULL, PRIMARY KEY(fileKey))")
         db.execSQL("CREATE TABLE IF NOT EXISTS artist_origins (name TEXT NOT NULL, country TEXT NOT NULL, place TEXT NOT NULL, kind INTEGER NOT NULL, checkedAt INTEGER NOT NULL, PRIMARY KEY(name))")
         db.execSQL("CREATE TABLE IF NOT EXISTS band_members (band TEXT NOT NULL, name TEXT NOT NULL, country TEXT NOT NULL, place TEXT NOT NULL, kind INTEGER NOT NULL, roles TEXT NOT NULL, isFormer INTEGER NOT NULL, position INTEGER NOT NULL, PRIMARY KEY(band, name))")
+    }
+}
+
+/** 2.22 → 2.23: o que fica sempre no celular e o ritmo das músicas. */
+val MIGRATION_13_14 = object : Migration(13, 14) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS kept_offline (item TEXT NOT NULL, PRIMARY KEY(item))")
+        db.execSQL("CREATE TABLE IF NOT EXISTS rhythms (fileKey TEXT NOT NULL, bpm INTEGER NOT NULL, energy REAL NOT NULL, PRIMARY KEY(fileKey))")
     }
 }

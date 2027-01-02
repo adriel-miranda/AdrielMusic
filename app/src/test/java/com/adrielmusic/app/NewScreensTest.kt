@@ -41,6 +41,13 @@ import com.adrielmusic.app.ui.screens.DriveSummary
 import com.adrielmusic.app.ui.screens.TidyScreen
 import org.junit.Assert.assertEquals
 import org.junit.Rule
+import com.adrielmusic.app.data.Rhythm
+import com.adrielmusic.app.data.workout
+import com.adrielmusic.app.ui.Library
+import com.adrielmusic.app.ui.screens.SongActions
+import com.adrielmusic.app.ui.screens.WorkoutScreen
+import com.adrielmusic.app.playback.PlayerState
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -84,12 +91,12 @@ class NewScreensTest {
 
     @Test fun `tela do Google Drive`() {
         val asked = mutableListOf<String>()
-        val actions = DriveActions({ asked += "conectar" }, { asked += "mandar $it" }, { asked += "liberar" }, { asked += "trazer" }, { asked += "sair" }, { asked += "dados $it" }, { asked += "espaço $it" })
+        val actions = DriveActions({ asked += "conectar" }, { asked += "mandar $it" }, { asked += "liberar" }, { asked += "trazer" }, { asked += "sair" }, { asked += "dados $it" }, { asked += "espaço $it" }, { asked += "menores $it" }, { asked += "sozinho $it" }, { asked += "permitir" })
         var settings by mutableStateOf(Settings())
         var denied by mutableStateOf<DriveProblem?>(null)
         var summary by mutableStateOf(DriveSummary(300, 0, 0, 0, 0))
         var state by mutableStateOf(DriveState())
-        show { DriveContent(settings, state, summary, denied, false, {}, actions) }
+        show { DriveContent(settings, state, summary, denied, false, {}, actions, asks = true) }
         rule.onNodeWithText("Conectar ao Google Drive").performClick()
         denied = DriveProblem.NOT_READY
         rule.waitForIdle()
@@ -97,7 +104,7 @@ class NewScreensTest {
         rule.onNodeWithText("com.adrielmusic.app", substring = true).assertExists()
         photo("drive-passos")
         settings = Settings(driveAccount = "voce@gmail.com", driveUpload = true)
-        summary = DriveSummary(300, 210, 120, 90, 640_000_000)
+        summary = DriveSummary(300, 210, 120, 90, 640_000_000, 0, 780_000_000, 24, 20)
         state = DriveState(DriveWork("Mandando para o Drive", 30, 120), null, 9_300_000_000)
         rule.waitForIdle()
         photo("drive")
@@ -107,7 +114,43 @@ class NewScreensTest {
         rule.onNodeWithText("Liberar espaço no celular").performScrollTo().performClick()
         rule.onNodeWithText("Trazer todas de volta").performScrollTo().performClick()
         rule.onNodeWithText("Trazer").performClick()
-        assertEquals(listOf("conectar", "espaço 2000", "liberar", "trazer"), asked)
+        rule.onNodeWithText("Versões menores para ouvir offline").performScrollTo().performClick()
+        settings = settings.copy(driveSmall = true); summary = summary.copy(small = 40)
+        state = DriveState(freeBytes = 9_300_000_000, shrinking = DriveWork("Fazendo as versões menores", 40, 210))
+        rule.waitForIdle()
+        photo("drive-menores")
+        rule.onNodeWithText("Versões menores para ouvir offline").performScrollTo().performClick()
+        rule.onNodeWithText("Apagar").performClick()
+        rule.onNodeWithText("Permitir").assertDoesNotExist()
+        rule.onNodeWithText("Cuidar das músicas sozinho").performScrollTo().performClick()
+        rule.onNodeWithText("Ligar").performClick()
+        settings = settings.copy(driveAuto = true)
+        rule.waitForIdle()
+        photo("drive-sozinho")
+        rule.onNodeWithText("Permitir").performScrollTo().performClick()
+        assertEquals(listOf("conectar", "espaço 2000", "liberar", "trazer", "menores true", "menores false", "sozinho true", "permitir"), asked)
+    }
+
+    @Test fun `tela do modo treino`() {
+        val songs = (1L..40).map { Song(id = it, uri = "file:///$it", fileKey = "k$it", title = "Música $it", artist = "Artista ${it % 7}", durationMs = 200_000) }
+        var rhythms by mutableStateOf(emptyMap<String, Rhythm>())
+        var measures by mutableStateOf(false)
+        val played = mutableListOf<Int>(); val saved = mutableListOf<String>()
+        val library = Library(songs = songs, byId = songs.associateBy { it.id }, loaded = true)
+        val actions = SongActions(PlayerState(), emptySet(), { _, _ -> }, { list, _ -> played += list.size }, {})
+        show { WorkoutScreen(library, rhythms, measures, actions, { pace, minutes -> workout(songs, rhythms, pace, minutes, random = kotlin.random.Random(1)) }, {}, { measures = it }) { name, _ -> saved += name } }
+        rule.onNodeWithText("Medir agora").performClick()
+        rule.onNodeWithText("Medindo o ritmo").assertExists()
+        rhythms = songs.associate { it.fileKey to Rhythm(70 + it.id.toInt() * 2, it.id / 300f) }
+        rule.waitForIdle()
+        photo("treino")
+        rule.onNodeWithText("Forte").performClick()
+        rule.onNodeWithText("15 min").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Começar").performClick()
+        rule.onNodeWithText("Salvar como playlist").performClick()
+        assertTrue(played.single() in 4..5)
+        assertEquals(listOf("Treino forte"), saved)
     }
 
     @Test fun `tela da copia automatica`() {

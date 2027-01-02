@@ -1,5 +1,9 @@
 package com.adrielmusic.app.pc
 
+import java.util.concurrent.ConcurrentHashMap
+import com.adrielmusic.app.drive.driveId
+import com.adrielmusic.app.drive.DriveCache
+import android.os.SystemClock
 import android.content.res.AssetFileDescriptor
 import android.webkit.MimeTypeMap
 import androidx.core.net.toUri
@@ -224,6 +228,8 @@ class ComputerApi(private val app: AdrielMusicApp, private val onUse: () -> Unit
 
     // ---- Arquivos --------------------------------------------------------------------------------
 
+    private val chosen = ConcurrentHashMap<String, Pair<Boolean, Long>>()
+
     private fun audio(song: Song, voice: String?): HttpResponse {
         if (voice != null) {
             val mode = VoiceMode.entries.firstOrNull { it.name == voice } ?: return error(400, "voz")
@@ -233,6 +239,13 @@ class ComputerApi(private val app: AdrielMusicApp, private val onUse: () -> Unit
         val uri = song.uri.toUri()
         val path = uri.path.takeIf { uri.scheme == "file" }
         return try {
+            song.driveId?.let { id ->
+                // O computador pede a música em pedaços: todos precisam sair do mesmo arquivo.
+                val now = SystemClock.elapsedRealtime()
+                val file = app.drive.toPlay(id, chosen[id]?.takeIf { now - it.second < 15 * 60_000 }?.first)
+                chosen[id] = DriveCache.isSmall(file) to now
+                return HttpResponse(200, if (DriveCache.isSmall(file)) "audio/mp4" else app.contentResolver.getType(uri) ?: "audio/mpeg", content = FileContent(file))
+            }
             if (path != null) HttpResponse(200, mimeType(File(path).extension), content = FileContent(File(path).also { require(it.isFile) }))
             else HttpResponse(200, app.contentResolver.getType(uri) ?: "application/octet-stream", content = DescriptorContent(app.contentResolver.openAssetFileDescriptor(uri, "r")!!))
         } catch (_: Exception) {

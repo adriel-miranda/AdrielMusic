@@ -43,6 +43,13 @@ import com.adrielmusic.app.drive.DriveException
 import com.adrielmusic.app.drive.DriveProblem
 import com.adrielmusic.app.drive.FreePlan
 import com.adrielmusic.app.drive.isAway
+import com.adrielmusic.app.drive.DriveCache
+import com.adrielmusic.app.drive.mayErase
+import com.adrielmusic.app.drive.DriveJob
+import com.adrielmusic.app.data.KeptOffline
+import com.adrielmusic.app.data.Pace
+import com.adrielmusic.app.data.Rhythm
+import com.adrielmusic.app.data.workout
 import com.adrielmusic.app.online.downloadBytes
 import com.adrielmusic.app.playback.CarLibrary
 import kotlinx.coroutines.Job
@@ -151,6 +158,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         findLanguages()
         app.origins.watch(app.scope)
         findLyrics()
+        watchDrive()
+        app.rhythms.watch(app.scope)
+        viewModelScope.launch { settings.map { it.findRhythm }.distinctUntilChanged().drop(1).collect { if (it) app.scope.launch { app.rhythms.run() } } }
         // Sempre que a biblioteca muda, as listas incompletas são conferidas de novo.
         viewModelScope.launch {
             library.filter { it.loaded }.map { lib -> lib.songs.mapTo(HashSet()) { Triple(it.id, it.title, it.artist) } }
@@ -342,6 +352,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             if (added > 0) say(if (added == 1) "1 música nova encontrada no celular." else "$added músicas novas encontradas no celular.")
             // As que ficaram esperando por falta de internet.
             launch { app.languages.run() }
+            launch { app.rhythms.run() }
             app.genres.run()
         }
     }
@@ -535,12 +546,33 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         if (settings.value.driveAccount.isEmpty()) return
         val added = drive.sync()
         if (added > 0) say("${songCount(added)} do Google Drive ${if (added == 1) "entrou" else "entraram"} na biblioteca.")
-        drive.upload()
+        // As que ficaram prontas com o app fechado; depois, as de agora.
+        autoFree()
+        drive.chores()
+        autoFree()
+    }
+
+    /** O pedido ao Android para apagar das pastas do celular o que já está no Drive. */
+    val autoErase = MutableStateFlow<PendingIntent?>(null)
+    private var askedToErase = false
+
+    private suspend fun autoFree() {
+        val ask = drive.autoFree() ?: return
+        // Sem a permissão, o Android pergunta toda vez: uma por abertura do app já basta.
+        if (!app.onScreen.value || (!mayErase(app) && askedToErase)) return
+        askedToErase = true
+        autoErase.value = ask
+    }
+
+    /** Tudo sozinho: manda para o Drive, compacta e tira a original do celular. */
+    fun driveAlone(on: Boolean) {
+        updateSettings { if (on) it.copy(driveAuto = true, driveUpload = true, driveSmall = true, autoScan = true) else it.copy(driveAuto = false) }
+        if (on) { askedToErase = false; app.scope.launch { syncDrive() } }
     }
 
     fun uploadToDrive(on: Boolean) {
-        updateSettings { it.copy(driveUpload = on) }
-        if (on) app.scope.launch { drive.upload() }
+        updateSettings { it.copy(driveUpload = on, driveAuto = it.driveAuto && on) }
+        if (on) app.scope.launch { drive.chores() }
     }
 
     val freePlan = MutableStateFlow<FreePlan?>(null)
@@ -548,7 +580,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun planToFree() {
         viewModelScope.launch {
             val plan = drive.planToFree() ?: return@launch
-            if (plan.songs.isEmpty()) say("Nenhuma música do Drive ocupa o celular.") else freePlan.value = plan
+            if (plan.songs.isEmpty()) say(if (plan.unready > 0) "As versões menores ainda não estão prontas. Espere um pouco." else if (plan.kept > 0) "As que restam estão marcadas para ficar offline." else "Nenhuma música do Drive ocupa o celular.") else freePlan.value = plan
         }
     }
 
@@ -570,15 +602,48 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** As versões compactadas; desligar apaga as que existem. */
+    fun smallCopies(on: Boolean) {
+        updateSettings { it.copy(driveSmall = on, driveAuto = it.driveAuto && on) }
+        app.scope.launch { if (on) drive.chores() else withContext(Dispatchers.IO) { DriveCache.clearSmall() } }
+    }
+
+    /** O que está marcado para ficar offline; ver [KeptOffline]. */
+    val keptItems: StateFlow<Set<String>> = repository.dao.observeKept().map { it.toSet() }.stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+    val keptSongs = repository.dao.observeKeptSongs().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun keepOffline(item: String, name: String, on: Boolean) {
+        viewModelScope.launch {
+            if (on) repository.dao.keepOffline(KeptOffline(item)) else repository.dao.stopKeeping(item)
+            say(if (on) "$name fica no celular. O que faltar baixa no Wi-Fi." else "$name não fica mais guardada de propósito.")
+        }
+    }
+
+    /** O que ficou marcado muda também com as playlists e as favoritas. */
+    private fun watchDrive() {
+        viewModelScope.launch {
+            repository.dao.observeKeptSongs().map { songs -> songs.mapTo(HashSet()) { it.fileKey } }.distinctUntilChanged().drop(1).collectLatest {
+                delay(1_500)
+                app.scope.launch { drive.chores() }
+            }
+        }
+        viewModelScope.launch {
+            combine(settings, keptItems) { s, kept -> s.driveAccount.isNotEmpty() && (s.driveUpload || s.driveSmall || kept.isNotEmpty()) }.distinctUntilChanged().collect { DriveJob.update(app, it) }
+        }
+    }
+
     fun bringDriveBack() {
-        updateSettings { it.copy(driveUpload = false) }
+        updateSettings { it.copy(driveUpload = false, driveSmall = false, driveAuto = false) }
         app.scope.launch { say(if (drive.bringBack()) "As músicas voltaram para o celular." else "Nem todas voltaram. Veja a internet e o espaço livre e tente de novo.") }
     }
 
     fun leaveDrive() {
         app.driveAccess.forget()
-        updateSettings { it.copy(driveAccount = "", driveUpload = false) }
-        viewModelScope.launch { repository.dao.forgetDriveFiles() }
+        updateSettings { it.copy(driveAccount = "", driveUpload = false, driveSmall = false, driveAuto = false) }
+        viewModelScope.launch {
+            repository.dao.forgetDriveFiles()
+            withContext(Dispatchers.IO) { DriveCache.clearSmall() }
+        }
     }
 
     // ---- Arrumar nomes e capas --------------------------------------------------------------------
@@ -654,6 +719,16 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     suspend fun similar(song: Song): List<Song> = withContext(Dispatchers.Default) {
         val gone = missing.value
         similarTo(song, library.value.songs.filter { it.id !in gone }, repository.dao.allListens())
+    }
+
+    /** O ritmo de cada música, pela chave do arquivo. */
+    val rhythms: StateFlow<Map<String, Rhythm>> = repository.dao.observeRhythms().conflate().map { all -> all.associate { it.fileKey to Rhythm(it.bpm, it.energy) } }
+        .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    suspend fun workoutSongs(pace: Pace, minutes: Int): List<Song> = withContext(Dispatchers.Default) {
+        val gone = missing.value
+        val plays = repository.dao.allListens().groupingBy { it.fileKey }.eachCount()
+        workout(library.value.songs.filter { it.id !in gone && drive.canPlayNow(it) }, repository.dao.rhythms().associate { it.fileKey to Rhythm(it.bpm, it.energy) }, pace, minutes, plays)
     }
 
     suspend fun lyricsIndex(): LyricsIndex = withContext(Dispatchers.Default) { LyricsIndex(repository.dao.allLyrics()) }
@@ -849,6 +924,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun deletePlaylist(id: Long, name: String) {
         viewModelScope.launch {
             repository.dao.deletePlaylist(id)
+            repository.dao.stopKeeping(KeptOffline.playlist(id))
             say("Playlist “$name” excluída.")
         }
     }

@@ -427,7 +427,7 @@ class MusicRepository(
                 uri.path?.let(::File)?.takeIf { it.parentFile == copiesDir }?.delete()
             } else if (song.isInDrive) {
                 // No Drive ela continua; no celular, não ocupa mais espaço.
-                DriveCache.file(DriveCache.idOf(song.uri)).delete()
+                DriveCache.forget(DriveCache.idOf(song.uri))
             } else {
                 runCatching { resolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
             }

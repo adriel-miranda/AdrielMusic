@@ -1,5 +1,6 @@
 package com.adrielmusic.app.ui.screens
 
+import android.os.Build
 import android.app.Activity
 import android.app.PendingIntent
 import android.content.Intent
@@ -37,7 +38,11 @@ import com.adrielmusic.app.drive.DriveCache
 import com.adrielmusic.app.drive.DriveProblem
 import com.adrielmusic.app.drive.DriveState
 import com.adrielmusic.app.drive.FreePlan
+import com.adrielmusic.app.drive.isAway
 import com.adrielmusic.app.drive.isInDrive
+import com.adrielmusic.app.drive.mayErase
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.adrielmusic.app.playback.SongShrinker
 import com.adrielmusic.app.ui.ConfirmDialog
 import com.adrielmusic.app.ui.Library
 import com.adrielmusic.app.ui.MusicViewModel
@@ -49,11 +54,11 @@ import java.util.Locale
 private fun size(bytes: Long) = if (bytes < 1_000_000_000) megabytes(bytes) else "%.1f GB".format(Locale("pt", "BR"), bytes / 1e9)
 
 /** O que a tela mostra sobre o Drive. [here] ainda ocupam o celular; [only] só estão no Drive. */
-data class DriveSummary(val total: Int, val there: Int, val here: Int, val only: Int, val cached: Long)
+data class DriveSummary(val total: Int, val there: Int, val here: Int, val only: Int, val cached: Long, /** Versões compactadas prontas e o espaço de todas. */ val small: Int = 0, val smallBytes: Long = 0, /** Marcadas para ficar offline e quantas já tocam sem internet. */ val kept: Int = 0, val keptReady: Int = 0)
 
 class DriveActions(
     val connect: () -> Unit, val upload: (Boolean) -> Unit, val free: () -> Unit, val bringBack: () -> Unit, val leave: () -> Unit,
-    val onMobile: (Boolean) -> Unit, val space: (Int) -> Unit,
+    val onMobile: (Boolean) -> Unit, val space: (Int) -> Unit, val small: (Boolean) -> Unit = {}, val alone: (Boolean) -> Unit = {}, val allowErase: () -> Unit = {},
 )
 
 @Composable
@@ -63,37 +68,49 @@ fun DriveScreen(vm: MusicViewModel, library: Library, settings: Settings, onBack
     val denied by vm.driveDenied.collectAsStateWithLifecycle()
     val connecting by vm.connectingDrive.collectAsStateWithLifecycle()
     val plan by vm.freePlan.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    var allowed by remember { mutableStateOf(mayErase(context)) }
+    LifecycleResumeEffect(Unit) { allowed = mayErase(context); onPauseOrDispose {} }
     val google = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { vm.driveAnswered(it.data) }
     val erase = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { vm.filesErased(it.resultCode == Activity.RESULT_OK) }
     fun request(screen: PendingIntent) = IntentSenderRequest.Builder(screen.intentSender).build()
     val keys = remember(files) { files.mapTo(HashSet()) { it.fileKey } }
-    val summary = remember(library.songs, keys, state) {
+    val kept by vm.keptSongs.collectAsStateWithLifecycle()
+    val summary = remember(library.songs, keys, state, kept) {
         val there = library.songs.filter { it.fileKey in keys }
-        DriveSummary(library.songs.size, there.size, there.count { !it.isInDrive }, library.songs.count { it.isInDrive }, DriveCache.bytes)
+        DriveSummary(library.songs.size, there.size, there.count { !it.isInDrive }, library.songs.count { it.isInDrive }, DriveCache.allBytes, DriveCache.smallFiles.size, library.songs.sumOf { SongShrinker.bytesFor(it.durationMs) }, kept.size, kept.count { !it.isAway })
     }
     DriveContent(
         settings, state, summary, denied, connecting, onBack,
         DriveActions(
             { vm.connectDrive { google.launch(request(it)) } }, vm::uploadToDrive, vm::planToFree, vm::bringDriveBack, vm::leaveDrive,
-            { on -> vm.updateSettings { it.copy(driveOnMobile = on) } }, { mb -> vm.updateSettings { it.copy(driveCacheMb = mb) } },
+            { on -> vm.updateSettings { it.copy(driveOnMobile = on) } }, { mb -> vm.updateSettings { it.copy(driveCacheMb = mb) } }, vm::smallCopies, vm::driveAlone,
+            {
+                if (Build.VERSION.SDK_INT >= 31) runCatching { context.startActivity(Intent(AndroidSettings.ACTION_REQUEST_MANAGE_MEDIA, Uri.parse("package:${context.packageName}"))) }
+            },
         ),
+        asks = Build.VERSION.SDK_INT >= 31 && !allowed,
     )
-    plan?.let { FreeDialog(it, { vm.freePlan.value = null }) { vm.freeSpace(it) { screen -> erase.launch(request(screen)) } } }
+    plan?.let { FreeDialog(it, settings.driveSmall, { vm.freePlan.value = null }) { vm.freeSpace(it) { screen -> erase.launch(request(screen)) } } }
 }
 
 @Composable
-internal fun FreeDialog(plan: FreePlan, onDismiss: () -> Unit, onConfirm: () -> Unit) = ConfirmDialog(
+internal fun FreeDialog(plan: FreePlan, small: Boolean, onDismiss: () -> Unit, onConfirm: () -> Unit) = ConfirmDialog(
     "Liberar ${size(plan.bytes)}?",
-    "${songCount(plan.songs.size)} ${if (plan.songs.size == 1) "sai" else "saem"} do celular e ${if (plan.songs.size == 1) "passa" else "passam"} a tocar do Google Drive, onde já conferi que estão. Sem internet, tocam só as que você mais ouve e as ouvidas por último." +
+    "${songCount(plan.songs.size)} ${if (plan.songs.size == 1) "sai" else "saem"} do celular e ${if (plan.songs.size == 1) "passa" else "passam"} a tocar do Google Drive, onde já conferi que estão. " + (if (small) "Sem internet, tocam as versões menores, que já estão prontas." else "Sem internet, tocam só as que você mais ouve e as ouvidas por último.") +
+        (if (plan.unready > 0) "\n\n${songCount(plan.unready)} ${if (plan.unready == 1) "continua" else "continuam"} no celular até a versão menor ficar pronta." else "") +
+        (if (plan.kept > 0) "\n\n${songCount(plan.kept)} ${if (plan.kept == 1) "continua" else "continuam"} no celular porque você marcou para ficar offline." else "") +
         (if (plan.confirm != null) "\n\nEm seguida, o Android pede para confirmar que o app pode apagar os arquivos." else "") +
         (if (plan.byHand > 0) "\n\n${songCount(plan.byHand)} só você pode apagar, no gerenciador de arquivos do celular. Depois disso, o app passa a tocá-las do Drive sozinho." else ""),
     "Liberar", onDismiss, onConfirm,
 )
 
 @Composable
-internal fun DriveContent(settings: Settings, state: DriveState, summary: DriveSummary, denied: DriveProblem?, connecting: Boolean, onBack: () -> Unit, actions: DriveActions, only: String = BuildConfig.DRIVE_ACCOUNT) {
+internal fun DriveContent(settings: Settings, state: DriveState, summary: DriveSummary, denied: DriveProblem?, connecting: Boolean, onBack: () -> Unit, actions: DriveActions, only: String = BuildConfig.DRIVE_ACCOUNT, asks: Boolean = false) {
     val on = settings.driveAccount.isNotEmpty()
     var bringing by remember { mutableStateOf(false) }
+    var goingAlone by remember { mutableStateOf(false) }
+    var erasingSmall by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         ScreenBar("Músicas no Google Drive", onBack)
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp)) {
@@ -113,7 +130,7 @@ internal fun DriveContent(settings: Settings, state: DriveState, summary: DriveS
             }
             Text("${summary.there} de ${songCount(summary.total)} no Drive", style = MaterialTheme.typography.headlineSmall)
             Detail("Conta: ${settings.driveAccount}" + (state.freeBytes?.let { "\n${size(it)} livres no Drive" } ?: "") + "\n${size(summary.cached)} de músicas do Drive guardados no celular")
-            state.work?.let {
+            listOfNotNull(state.work, state.keeping, state.shrinking).forEach {
                 LinearProgressIndicator({ it.done / it.total.coerceAtLeast(1).toFloat() }, Modifier.fillMaxWidth())
                 Text("${it.label}: ${it.done} de ${it.total}", Modifier.padding(top = 4.dp, bottom = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -122,13 +139,30 @@ internal fun DriveContent(settings: Settings, state: DriveState, summary: DriveS
                 if (it == DriveProblem.SIGNED_OUT || it == DriveProblem.NOT_READY) Button(actions.connect, Modifier.padding(bottom = 8.dp), enabled = !connecting) { Text("Conectar") }
             }
             if (state.failed > 0) Warning("${songCount(state.failed)} não ${if (state.failed == 1) "pôde ser passada" else "puderam ser passadas"}. O app tenta de novo na próxima vez.")
-            Switcher("Mandar as músicas para o Drive", "As que faltam e as novas, só no Wi-Fi. Deixe o app aberto ou uma música tocando até terminar; se parar, continua depois", settings.driveUpload, actions.upload)
-            Switcher("Tocar do Drive sem Wi-Fi", "Cada música gasta de 3 a 10 MB dos dados móveis na primeira vez", settings.driveOnMobile, actions.onMobile)
+            Switcher(
+                "Cuidar das músicas sozinho",
+                "Cada música nova do celular entra no app, vai para o Drive, ganha a versão menor e só então a original sai do celular, sem você precisar fazer nada",
+                settings.driveAuto,
+            ) { on -> if (on) goingAlone = true else actions.alone(false) }
+            if (settings.driveAuto && asks) {
+                Detail("Falta permitir que o app gerencie mídia. Sem isso, o Android pergunta antes de apagar.")
+                TextButton(actions.allowErase) { Text("Permitir") }
+            }
+            Switcher("Mandar as músicas para o Drive", "As que faltam e as novas, só no Wi-Fi. Com o app fechado, continua sozinho enquanto o celular carrega; com ele aberto, vai mais rápido", settings.driveUpload, actions.upload)
+            Switcher("Tocar do Drive sem Wi-Fi", "Cada música gasta de 3 a 10 MB dos dados móveis na primeira vez" + if (settings.driveSmall) ". Desligado, tocam as versões menores" else "", settings.driveOnMobile, actions.onMobile)
             Text("Espaço no celular para as do Drive", Modifier.padding(top = 10.dp), style = MaterialTheme.typography.bodyLarge)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(500, 1_000, 2_000, 5_000, 10_000).forEach { mb -> FilterChip(settings.driveCacheMb == mb, { actions.space(mb) }, { Text(size(mb * 1_000_000L).removeSuffix(" GB").let { if (mb < 1_000) it else it.removeSuffix(",0") + " GB" }) }) }
             }
             Detail("Quando enche, saem as que há mais tempo não tocam. Elas continuam no Drive.")
+            Switcher(
+                "Versões menores para ouvir offline",
+                "Uma cópia compactada de cada música fica no celular e toca sem internet ou quando ela está lenta; no Wi-Fi, toca a original do Drive. Para as suas ${songCount(summary.total)}, cerca de ${size(summary.smallBytes)}",
+                settings.driveSmall,
+            ) { on -> if (on || summary.small == 0) actions.small(on) else erasingSmall = true }
+            if (settings.driveSmall) Detail("${summary.small} de ${summary.there} prontas." + if (summary.small < summary.there) " Leva um tempo na primeira vez e espera se a economia de bateria estiver ligada." else "")
+            if (summary.kept > 0) Detail("${songCount(summary.kept)} ${if (summary.kept == 1) "marcada" else "marcadas"} para ficar offline, ${summary.keptReady} já no celular. Não contam no espaço acima.")
+            else Detail("Para uma música, playlist ou as favoritas ficarem sempre no celular, abra o menu delas e toque em “Manter offline”.")
             HorizontalDivider(Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.outlineVariant)
             val busy = state.work != null
             Button(actions.free, enabled = summary.here > 0 && !busy) { Text("Liberar espaço no celular") }
@@ -139,6 +173,12 @@ internal fun DriveContent(settings: Settings, state: DriveState, summary: DriveS
             } else TextButton(actions.leave, enabled = !busy) { Text("Desconectar") }
         }
     }
+    if (goingAlone) ConfirmDialog(
+        "Cuidar das músicas sozinho?",
+        "As originais saem do celular assim que estiverem no Drive e com a versão menor pronta. Vale para as novas e para as que já estão aqui. As marcadas para ficar offline não saem.\n\nAs das pastas do celular são apagadas delas quando o app está aberto.",
+        "Ligar", { goingAlone = false },
+    ) { goingAlone = false; actions.alone(true) }
+    if (erasingSmall) ConfirmDialog("Apagar as versões menores?", "As músicas que só estão no Drive voltam a precisar de internet.", "Apagar", { erasingSmall = false }) { erasingSmall = false; actions.small(false) }
     if (bringing) ConfirmDialog("Trazer ${songCount(summary.only)}?", "O app baixa todas do Drive e guarda dentro dele. Elas voltam a ocupar o celular e continuam também no Drive.", "Trazer", { bringing = false }) { bringing = false; actions.bringBack() }
 }
 

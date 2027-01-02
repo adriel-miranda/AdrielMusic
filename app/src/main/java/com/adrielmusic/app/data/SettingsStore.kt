@@ -73,6 +73,14 @@ data class Settings(
     val driveOnMobile: Boolean = true,
     /** Espaço no celular para as músicas do Drive, em MB. */
     val driveCacheMb: Int = 1_000,
+    /** Uma versão compactada de cada música do Drive fica no celular, para tocar sem internet. */
+    val driveSmall: Boolean = false,
+    /** O que já está no Drive e tem a versão compactada sai do celular sozinho. */
+    val driveAuto: Boolean = false,
+    /** Quando a fila acaba, entram músicas parecidas. */
+    val keepPlaying: Boolean = true,
+    /** Mede o ritmo de cada música, para o modo treino. */
+    val findRhythm: Boolean = true,
 )
 
 data class SavedQueue(
@@ -82,7 +90,7 @@ data class SavedQueue(
 )
 
 /** Dizem respeito a este aparelho: não vão para a cópia nem voltam dela. */
-private val OF_THIS_PHONE = setOf("lastBackupAt", "autoBackupFolder", "autoBackupAt", "autoBackupFailed", "driveAccount", "driveUpload")
+private val OF_THIS_PHONE = setOf("lastBackupAt", "autoBackupFolder", "autoBackupAt", "autoBackupFailed", "driveAccount", "driveUpload", "driveSmall", "driveAuto")
 
 /** Preferências e fila de reprodução, guardadas localmente no aparelho. */
 class SettingsStore(context: Context) {
@@ -132,6 +140,10 @@ class SettingsStore(context: Context) {
             putBoolean("driveUpload", s.driveUpload)
             putBoolean("driveOnMobile", s.driveOnMobile)
             putInt("driveCacheMb", s.driveCacheMb)
+            putBoolean("driveSmall", s.driveSmall)
+            putBoolean("driveAuto", s.driveAuto)
+            putBoolean("keepPlaying", s.keepPlaying)
+            putBoolean("findRhythm", s.findRhythm)
         }
         if (!s.rememberQueue) queuePrefs.edit { clear() }
     }
@@ -200,6 +212,10 @@ class SettingsStore(context: Context) {
             driveUpload = prefs.getBoolean("driveUpload", false),
             driveOnMobile = prefs.getBoolean("driveOnMobile", d.driveOnMobile),
             driveCacheMb = prefs.getInt("driveCacheMb", d.driveCacheMb).coerceIn(200, 50_000),
+            driveSmall = prefs.getBoolean("driveSmall", false),
+            driveAuto = prefs.getBoolean("driveAuto", false),
+            keepPlaying = prefs.getBoolean("keepPlaying", d.keepPlaying),
+            findRhythm = prefs.getBoolean("findRhythm", d.findRhythm),
         )
     }
 
