@@ -17,7 +17,7 @@ import java.util.zip.ZipOutputStream
 
 /** Tudo o que o usuário montou no app, sem depender dos números internos deste aparelho. */
 data class BackupData(
-    val songs: List<Song>, val playlists: List<SavedPlaylist>, val ignored: List<String>,
+    val songs: List<Song>, val playlists: List<SavedPlaylist>, val ignored: List<IgnoredFile>,
     val listens: List<Listen>, val lyrics: List<Lyrics>, val loudness: List<SongLoudness>,
 )
 
@@ -61,7 +61,7 @@ class Backup(private val context: Context) {
         return BackupData(
             songs,
             dao.allPlaylists().map { p -> SavedPlaylist(p, dao.playlistSongIds(p.id).mapNotNull(keys::get), dao.listEntries(p.id).map { it to it.songId?.let(keys::get) }) },
-            dao.ignoredKeys(), dao.allListens(), dao.allLyrics(), dao.allLoudness(),
+            dao.ignoredFiles(), dao.allListens(), dao.allLyrics(), dao.allLoudness(),
         )
     }
 
@@ -179,13 +179,14 @@ class Backup(private val context: Context) {
                 put("spotifyId", e.spotifyId).put("previewUrl", e.previewUrl).put("song", key)
             })
         })
-        .put("ignored", JSONArray(ignored))
+        .put("ignored", JSONArray(ignored.map { it.fileKey }))
+        .put("removed", array(ignored) { put("fileKey", it.fileKey).put("title", it.title).put("artist", it.artist).put("durationMs", it.durationMs).put("removedAt", it.removedAt).put("keepOut", it.keepOut) })
         .put("listens", array(listens) {
             put("startedAt", it.startedAt).put("fileKey", it.fileKey).put("title", it.title).put("artist", it.artist)
             put("artwork", it.artworkPath?.let(::File)?.entryName).put("listenedMs", it.listenedMs)
         })
         .put("lyrics", array(lyrics) {
-            put("fileKey", it.fileKey).put("text", it.text).put("synced", it.synced).put("offsetMs", it.offsetMs).put("translation", it.translation).put("own", it.rule == Lyrics.OWN)
+            put("fileKey", it.fileKey).put("text", it.text).put("synced", it.synced).put("offsetMs", it.offsetMs).put("translation", it.translation).put("own", it.rule == Lyrics.OWN).put("ai", it.rule == Lyrics.AI)
         })
         .put("loudness", array(loudness) { put("fileKey", it.fileKey).put("lufs", it.lufs.toDouble()) })
 
@@ -210,9 +211,11 @@ class Backup(private val context: Context) {
                 },
             )
         },
-        strings("ignored"),
+        // As cópias anteriores à 2.19 só têm a chave de cada arquivo.
+        list("removed").map { IgnoredFile(it.getString("fileKey"), it.optString("title"), it.optString("artist"), it.optLong("durationMs"), it.optLong("removedAt"), it.optBoolean("keepOut", true)) }
+            .ifEmpty { strings("ignored").map { IgnoredFile(it) } },
         list("listens").map { Listen(it.getLong("startedAt"), it.getString("fileKey"), it.getString("title"), it.optString("artist"), it.localImage("artwork"), it.optLong("listenedMs")) },
-        list("lyrics").map { Lyrics(it.getString("fileKey"), it.getString("text"), it.text("synced"), it.optLong("offsetMs"), it.text("translation"), if (it.optBoolean("own")) Lyrics.OWN else 0) },
+        list("lyrics").map { Lyrics(it.getString("fileKey"), it.getString("text"), it.text("synced"), it.optLong("offsetMs"), it.text("translation"), if (it.optBoolean("own")) Lyrics.OWN else if (it.optBoolean("ai")) Lyrics.AI else 0) },
         list("loudness").map { SongLoudness(it.getString("fileKey"), it.getDouble("lufs").toFloat()) },
     )
 

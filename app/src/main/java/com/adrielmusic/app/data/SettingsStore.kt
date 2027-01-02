@@ -36,6 +36,10 @@ data class Settings(
     val findLanguages: Boolean = true,
     /** A IA ouve as que ficaram sem idioma. */
     val hearLanguages: Boolean = true,
+    /** Procura sozinho a letra de toda a biblioteca. */
+    val findLyrics: Boolean = true,
+    /** A IA escreve a letra das que nenhum acervo tem. */
+    val writeLyrics: Boolean = true,
     val translateLyrics: Boolean = false,
     /** Transição entre músicas, em segundos; 0 desliga. */
     val crossfade: Int = 0,
@@ -87,6 +91,8 @@ class SettingsStore(context: Context) {
             putBoolean("hearGenres", s.hearGenres)
             putBoolean("findLanguages", s.findLanguages)
             putBoolean("hearLanguages", s.hearLanguages)
+            putBoolean("findLyrics", s.findLyrics)
+            putBoolean("writeLyrics", s.writeLyrics)
             putBoolean("translateLyrics", s.translateLyrics)
             putInt("crossfade", s.crossfade)
             putBoolean("evenVolume", s.evenVolume)
@@ -144,6 +150,8 @@ class SettingsStore(context: Context) {
             hearGenres = prefs.getBoolean("hearGenres", d.hearGenres),
             findLanguages = prefs.getBoolean("findLanguages", d.findLanguages),
             hearLanguages = prefs.getBoolean("hearLanguages", d.hearLanguages),
+            findLyrics = prefs.getBoolean("findLyrics", d.findLyrics),
+            writeLyrics = prefs.getBoolean("writeLyrics", d.writeLyrics),
             translateLyrics = prefs.getBoolean("translateLyrics", d.translateLyrics),
             crossfade = prefs.getInt("crossfade", d.crossfade).coerceIn(0, 12),
             evenVolume = prefs.getBoolean("evenVolume", d.evenVolume),

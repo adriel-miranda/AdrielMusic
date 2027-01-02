@@ -51,6 +51,8 @@ class VerseTiming(
     private val dao: MusicDao, private val packs: SpeechPacks, private val languageOf: suspend (String) -> String, private val scope: CoroutineScope,
     /** A letra com tempos que o acervo tem para esta música, no formato LRC; nulo se não houver. */
     private val archived: suspend (Song) -> String? = { null },
+    /** Um modelo de fala por vez na memória. */
+    private val turn: Mutex = Mutex(),
     /** Devolve a letra no formato LRC, ou nulo quando não deu para ouvir bem. */
     private val listen: suspend (Song, SpeechPack, String, List<String>, (Float) -> Unit) -> String?,
 ) {
@@ -61,7 +63,6 @@ class VerseTiming(
     /** Espaço ocupado pelos modelos. */
     val bytes = _bytes.asStateFlow()
     private val jobs = java.util.concurrent.ConcurrentHashMap<String, Job>()
-    private val turn = Mutex()
 
     init { scope.launch(Dispatchers.IO) { _bytes.value = packs.bytes() } }
 
@@ -145,6 +146,10 @@ class VerseTiming(
         jobs.keys.toList().forEach(::cancel)
         scope.launch(Dispatchers.IO) { turn.withLock { packs.delete(); _bytes.value = packs.bytes() } }
     }
+
+    /** Outro modelo foi baixado. */
+    fun countBytes() { scope.launch(Dispatchers.IO) { _bytes.value = packs.bytes() }
+    }
 }
 
 /** Ouve uma música inteira com os dois modelos: o que separa a voz e o que entende a fala. Tudo no próprio aparelho. */
@@ -153,7 +158,7 @@ class VerseListener(private val context: Context, private val packs: SpeechPacks
         if (song.durationMs > LONGEST_MS) return@withContext null
         val asian = pack == SpeechPack.ASIAN
         val voice = SeparationModel(context).use { model ->
-            val ears = VoiceEars(asian, model::mask)
+            val ears = VoiceEars(asian, mask = model::mask)
             var heardMs = 0.0
             readPcm(context, song, listOf(0L to Long.MAX_VALUE), {}) { rate, channels, next, samples ->
                 repeat(samples / channels) {

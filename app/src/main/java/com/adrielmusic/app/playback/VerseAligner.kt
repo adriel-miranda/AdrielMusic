@@ -203,20 +203,27 @@ internal fun hearVoice(frames: List<FloatArray>, answers: Int, aligner: VerseAli
         val from = maxOf(0, start - MARGIN)
         val to = minOf(frames.size, end + MARGIN)
         val length = to - from
-        val input = FloatArray(VoiceEars.MELS * length)
-        for (m in 0 until VoiceEars.MELS) {
-            var sum = 0.0
-            for (t in from until to) sum += frames[t][m]
-            val mean = sum / length
-            var spread = 0.0
-            for (t in from until to) { val d = frames[t][m] - mean; spread += d * d }
-            val scale = sqrt(spread / maxOf(1, length - 1)) + 1e-5
-            for (t in from until to) input[m * length + t - from] = ((frames[t][m] - mean) / scale).toFloat()
-        }
-        val out = ask(input, length)
+        val out = ask(evened(frames, from, to), length)
         val first = (start - from) / EACH
         for (i in first until minOf(first + (end - start + EACH - 1) / EACH, out.size / answers)) aligner.add(out, i * answers)
     }
+}
+
+/** As faixas de um trecho, uma depois da outra, cada uma com média zero e a mesma variação. */
+internal fun evened(frames: List<FloatArray>, from: Int, to: Int): FloatArray {
+    val length = to - from
+    val bands = frames[from].size
+    val input = FloatArray(bands * length)
+    for (m in 0 until bands) {
+        var sum = 0.0
+        for (t in from until to) sum += frames[t][m]
+        val mean = sum / length
+        var spread = 0.0
+        for (t in from until to) { val d = frames[t][m] - mean; spread += d * d }
+        val scale = sqrt(spread / maxOf(1, length - 1)) + 1e-5
+        for (t in from until to) input[m * length + t - from] = ((frames[t][m] - mean) / scale).toFloat()
+    }
+    return input
 }
 
 /** Quadros de voz para cada resposta do modelo. */

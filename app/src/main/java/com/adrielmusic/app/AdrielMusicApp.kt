@@ -15,9 +15,15 @@ import com.adrielmusic.app.data.MIGRATION_6_7
 import com.adrielmusic.app.data.MIGRATION_7_8
 import com.adrielmusic.app.data.MIGRATION_8_9
 import com.adrielmusic.app.data.MIGRATION_10_11
+import com.adrielmusic.app.data.MIGRATION_11_12
 import com.adrielmusic.app.data.MIGRATION_9_10
 import com.adrielmusic.app.data.GenreFinder
 import com.adrielmusic.app.data.LanguageFinder
+import com.adrielmusic.app.data.Lyrics
+import com.adrielmusic.app.data.LyricsFinder
+import com.adrielmusic.app.playback.PhoneLyricsWriter
+import kotlinx.coroutines.sync.Mutex
+import com.adrielmusic.app.online.DeezerGenres
 import com.adrielmusic.app.online.GenreSearch
 import com.adrielmusic.app.online.Downloader
 import com.adrielmusic.app.online.ArtistInfoSearch
@@ -47,14 +53,22 @@ class AdrielMusicApp : Application() {
     val onScreen = MutableStateFlow(false)
     val settings by lazy { SettingsStore(this) }
     val repository by lazy {
-        val db = Room.databaseBuilder(this, MusicDatabase::class.java, "music.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11).build()
+        val db = Room.databaseBuilder(this, MusicDatabase::class.java, "music.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12).build()
         MusicRepository(this, db.dao(), scope)
     }
-    val genres by lazy { GenreFinder(repository.dao, repository::readGenre, GenreSearch::ofArtists, { settings.settings.value.findGenres }, { settings.settings.value.hearGenres }, { SongGenre(this) }) }
+    val genres by lazy { GenreFinder(repository.dao, repository::readGenre, GenreSearch::ofArtists, { settings.settings.value.findGenres }, { settings.settings.value.hearGenres }, { SongGenre(this) }, DeezerGenres(GenreSearch::ofArtists)::of) }
     private val translator by lazy { LyricsTranslator(this) }
     val lyrics by lazy { SongLyrics(repository.dao, translator) }
     private val speech by lazy { SpeechPacks(this) }
-    val verseTiming by lazy { VerseTiming(repository.dao, speech, { translator.languageOf(it) }, scope, lyrics::archivedTimes, VerseListener(this, speech)::times) }
+    /** Os modelos de fala são grandes: só um na memória por vez. */
+    private val speaking = Mutex()
+    val verseTiming by lazy { VerseTiming(repository.dao, speech, { translator.languageOf(it) }, scope, lyrics::archivedTimes, speaking, VerseListener(this, speech)::times) }
+    val lyricsFinder by lazy {
+        LyricsFinder(
+            repository.dao, { song -> lyrics.of(song).getOrThrow().let { it != null && it.rule != Lyrics.AI } }, { settings.settings.value.findLyrics },
+            PhoneLyricsWriter(this, speech, speaking) { settings.settings.value.writeLyrics }, { settings.settings.value.findLanguages },
+        )
+    }
     val languages by lazy { LanguageFinder(repository.dao, { lyrics.of(it).getOrThrow()?.text.orEmpty() }, { translator.languageOf(it) }, { settings.settings.value.findLanguages }, { settings.settings.value.hearLanguages && !getSystemService(PowerManager::class.java).isPowerSaveMode }, { SongLanguage(this) }) }
     val artists by lazy {
         ArtistInfoSearch(File(filesDir, "artists"), { text ->

@@ -90,7 +90,7 @@ class PlayerPageTest {
             { com.adrielmusic.app.ui.PhotoState.Found(com.adrielmusic.app.online.ArtistPhoto(java.io.File("foto.jpg"), "Foto: Rui · CC BY 4.0")) },
             { opened += "artista $it" }, { opened += "álbum" }, { opened += "gênero $it" }, { opened += "idioma $it" }, {},
         )
-        val lines = parseLrc((1..9).joinToString("\n") { "[00:0$it.00]verso $it" })
+        val lines = parseLrc((1..30).joinToString("\n") { "[00:%02d.00]verso $it".format(it) })
         rule.setContent {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 LyricsCard(null, true, lines, 5, emptyMap()) { opened += "letra" }

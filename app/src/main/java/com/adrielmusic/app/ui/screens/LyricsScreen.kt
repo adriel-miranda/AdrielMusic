@@ -129,10 +129,11 @@ fun LyricsScreen(
     song: Song, result: Result<Lyrics?>?, lines: List<LyricLine>, current: Int, shift: Long, state: PlayerState, player: PlayerConnection,
     translate: Boolean, translation: LyricsTranslation?, onTranslate: (Boolean) -> Unit, onDownloadTranslator: () -> Unit,
     timing: TimingState?, onTiming: () -> Unit, onCancelTiming: () -> Unit,
-    karaokeSound: Karaoke, say: (String) -> Unit, onOffset: (Long) -> Unit, onWrite: (String) -> Unit, onDelete: () -> Unit, onRetry: () -> Unit, onShare: (LyricsShare) -> Unit, onClose: () -> Unit,
+    karaokeSound: Karaoke, say: (String) -> Unit, onOffset: (Long) -> Unit, onWrite: (String) -> Unit, onDelete: () -> Unit, onRetry: () -> Unit, onShare: (LyricsShare) -> Unit, onClose: () -> Unit, ai: String? = null,
 ) {
     var picking by rememberSaveable(song.id) { mutableStateOf(false) }
     var karaoke by rememberSaveable { mutableStateOf(false) }
+    var onSite by rememberSaveable(song.id) { mutableStateOf(false) }
     /** O texto com que a edição começa. */
     var writing by rememberSaveable(song.id) { mutableStateOf<String?>(null) }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -154,6 +155,10 @@ fun LyricsScreen(
             val verses = (translation as? LyricsTranslation.Ready)?.verses.orEmpty()
             writing?.let { start ->
                 LyricsEditor(start, lyrics?.rule == Lyrics.OWN, Modifier.weight(1f), { writing = null }, { writing = null; onDelete() }) { writing = null; onWrite(it) }
+                return@Column
+            }
+            if (onSite) {
+                LyricsSite(song, Modifier.weight(1f), say, { onSite = false }) { onSite = false; writing = it }
                 return@Column
             }
             val edit = { writing = lyrics?.let(OwnLyrics::editable) }
@@ -187,7 +192,7 @@ fun LyricsScreen(
                     if (result == null) {
                         CircularProgressIndicator()
                     } else if (result.isSuccess) {
-                        MissingLyrics(song, { writing = it }, say)
+                        MissingLyrics(song, ai, { onSite = true }, { writing = it }, say)
                     } else {
                         Column(Modifier.padding(40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
@@ -319,9 +324,10 @@ private fun PlainLyrics(songId: Long, lyrics: Lyrics, verses: Map<String, String
 
 @Composable
 private fun Credit(lyrics: Lyrics, onEdit: () -> Unit, modifier: Modifier = Modifier) = Column(modifier.padding(top = 28.dp, bottom = 20.dp)) {
-    val from = if (lyrics.rule == Lyrics.OWN) "Letra colocada por você" else "Letra do LRCLIB"
+    val ai = lyrics.rule == Lyrics.AI
+    val from = if (ai) "Letra escrita pela IA do celular, que ouviu a música. Pode ter palavras erradas. Se a letra certa aparecer na internet, ela entra no lugar desta." else if (lyrics.rule == Lyrics.OWN) "Letra colocada por você" else "Letra do LRCLIB"
     Text(
-        if (lyrics.synced.orEmpty().startsWith(Lyrics.HEARD)) "$from. O tempo dos versos foi encontrado pelo celular, ouvindo a música, e pode ter pequenos erros." else from,
+        if (!ai && lyrics.synced.orEmpty().startsWith(Lyrics.HEARD)) "$from. O tempo dos versos foi encontrado pelo celular, ouvindo a música, e pode ter pequenos erros." else from,
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     TextButton(onEdit, contentPadding = PaddingValues(0.dp)) { Text("Corrigir ou trocar a letra") }

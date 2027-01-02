@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -28,25 +29,45 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.adrielmusic.app.data.LyricsFinder
 import com.adrielmusic.app.data.OwnLyrics
+import com.adrielmusic.app.data.WriterNeed
+import com.adrielmusic.app.data.WriterState
+import com.adrielmusic.app.online.SpeechPack
+import com.adrielmusic.app.ui.megabytes
 import com.adrielmusic.app.data.Song
 
 /** A busca que a pessoa faria à mão. */
 internal fun lyricsSearchAddress(song: Song) = "https://www.google.com/search?q=" + Uri.encode(listOf("letra", song.title, song.artist).filter { it.isNotBlank() }.joinToString(" "))
 
-/** Sem letra no acervo: a pessoa encontra em um site, copia, e o celular faz acompanhar o canto. */
+/** O que o app está fazendo sozinho por uma música sem letra; nulo quando não há mais o que fazer. */
+internal fun writerText(song: Song, work: WriterState): String? = when {
+    work.writing == song.fileKey -> "Ninguém tem esta letra, então a IA está ouvindo a música e escrevendo. ${(work.progress * 100).toInt()}%"
+    !LyricsFinder.canWrite(song) || work.need == WriterNeed.OFF || work.need == WriterNeed.GONE -> null
+    work.need == WriterNeed.WEAK -> "A IA que escreve letras precisa de um celular de 64 bits com 4 GB de memória ou mais."
+    work.need == WriterNeed.BATTERY -> "A IA escreve esta letra quando a economia de bateria for desligada."
+    work.need == WriterNeed.SPACE -> "Para a IA escrever esta letra, libere cerca de 2,8 GB no celular. Depois de pronta, ela ocupa ${megabytes(671_000_000)}."
+    work.need == WriterNeed.WIFI -> "Assim que houver Wi-Fi, o app baixa a IA (${megabytes(SpeechPack.WRITER.bytes)}, uma vez só) e escreve esta letra sozinho."
+    work.downloading != null -> "Baixando a IA que escreve esta letra: ${(work.downloading * 100).toInt()}%. É uma vez só."
+    work.writing != null -> "A IA escreve esta letra assim que terminar a da música anterior."
+    else -> null
+}
+
+/** Sem letra no acervo: o app segue tentando sozinho; quem preferir encontra em um site, copia, e o celular faz acompanhar o canto. */
 @Composable
-internal fun MissingLyrics(song: Song, onWrite: (String) -> Unit, say: (String) -> Unit) {
+internal fun MissingLyrics(song: Song, ai: String?, onSite: () -> Unit, onWrite: (String) -> Unit, say: (String) -> Unit) {
     val links = LocalUriHandler.current
     val clipboard = LocalClipboardManager.current
     Column(Modifier.padding(horizontal = 32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Não encontrei a letra desta música.", textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium)
+        if (ai != null) Text(ai, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary)
         Text(
-            "Ache a letra em um site, copie e cole aqui. Depois, o celular ouve a música e faz a letra acompanhar o canto.",
+            (if (ai != null) "Não precisa fazer nada. Se quiser a letra certa agora, abra" else "Abra") + " a letra no site Letras e traga para cá com um toque, ou copie de outro site e cole. Depois, o celular ouve a música e faz a letra acompanhar o canto.",
             textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Button({ runCatching { links.openUri(lyricsSearchAddress(song)) }.onFailure { say("Nenhum navegador abre neste celular.") } }) {
-            Icon(Icons.Rounded.Search, null, Modifier.padding(end = 8.dp)); Text("Procurar na internet")
+        Button(onSite) { Icon(Icons.Rounded.Lyrics, null, Modifier.padding(end = 8.dp)); Text("Procurar no Letras") }
+        OutlinedButton({ runCatching { links.openUri(lyricsSearchAddress(song)) }.onFailure { say("Nenhum navegador abre neste celular.") } }) {
+            Icon(Icons.Rounded.Search, null, Modifier.padding(end = 8.dp)); Text("Procurar em outros sites")
         }
         OutlinedButton({ onWrite(clipboard.getText()?.text.orEmpty().take(OwnLyrics.LONGEST)) }) {
             Icon(Icons.Rounded.ContentPaste, null, Modifier.padding(end = 8.dp)); Text("Colar letra")

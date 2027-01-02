@@ -59,13 +59,13 @@ class LanguageTest {
     @Test fun `separa as músicas pela letra e as sem letra pelo artista`() = withDao { dao ->
         listOf(song("um", "Lia"), song("dois", "Lia"), song("sem letra", "Lia"), song("one", "Joe"), song("sozinha", "Rui"), song("夜に駆ける", "Rui"), song("sem artista")).forEach { dao.insertSong(it) }
         dao.saveLyrics(Lyrics("um", portuguese))
-        val asked = mutableListOf<String>()
+        val asked = java.util.Collections.synchronizedList(mutableListOf<String>())
         val finder = LanguageFinder(dao, { asked += it.title; mapOf("dois" to portuguese, "one" to english)[it.title].orEmpty() }, identify, { true }, pause = {})
         assertEquals(0, finder.run())
         assertEquals(mapOf("um" to "pt", "dois" to "pt", "sem letra" to "pt", "one" to "en", "sozinha" to "", "夜に駆ける" to "ja", "sem artista" to ""), dao.languages())
         // A que já tinha letra não foi pedida, e nenhuma é pedida duas vezes.
         assertFalse("um" in asked); assertEquals(asked, asked.distinct())
-        finder.run(); assertEquals(6, asked.size)
+        finder.run(); assertEquals(5, asked.size)
         // Escolher à mão vale mais, e as outras do artista sem idioma acompanham.
         val alone = dao.allSongs().first { it.title == "sozinha" }
         dao.pickLanguage(listOf(alone.id), "es")
@@ -101,7 +101,7 @@ class LanguageTest {
         val heard = mutableListOf<String>()
         var closed = 0
         val listener = object : LanguageListener {
-            override suspend fun languageOf(song: Song): String { heard += song.title; if (song.title == "quebrada") error("arquivo"); return mapOf("um" to "vi", "dois" to "zxx")[song.title].orEmpty() }
+            override suspend fun languageOf(song: Song, expected: String): String { heard += song.title; if (song.title == "quebrada") error("arquivo"); return mapOf("um" to "vi", "dois" to "zxx")[song.title].orEmpty() }
             override fun close() { closed++ }
         }
         var on = false
@@ -119,6 +119,44 @@ class LanguageTest {
         // Nenhuma é ouvida de novo, nem volta a ser procurada.
         finder.run(); finder.listen()
         assertEquals(4, heard.size)
+    }
+
+    @Test fun `deduz pelo gênero, pelo título e pelas ouvidas do mesmo artista`() = withDao { dao ->
+        fun s(key: String, artist: String, genre: String = "") = song(key, artist).copy(genre = genre)
+        listOf(s("moda", "Dupla", "Sertanejo"), s("g1", "Grupo"), s("g2", "Grupo"), s("g3", "Grupo"), s("g4", "Grupo"), s("g5", "Grupo"), s("カワキヲアメク", "Minami"), s("Rap do Naruto (ナルト)", "Alguém"), s("Canção de você", "Outra")).forEach { dao.insertSong(it) }
+        val heard = java.util.Collections.synchronizedList(mutableListOf<Pair<String, String>>())
+        val listener = object : LanguageListener {
+            override suspend fun languageOf(song: Song, expected: String): String { heard += song.title to expected; return if (song.artist == "Grupo") "es" else expected }
+            override fun close() {}
+        }
+        val asked = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val finder = LanguageFinder(dao, { asked += it.title; "" }, identify, { true }, { true }, { listener }, {})
+        finder.run(); finder.listen()
+        assertFalse("カワキヲアメク" in asked); assertTrue("Rap do Naruto (ナルト)" in asked)
+        // Três ouvidas bastam para as outras duas do grupo, e a sertaneja nem precisa ser ouvida.
+        assertEquals(3, heard.count { it.first.startsWith("g") }); assertFalse(heard.any { it.first == "moda" })
+        assertEquals("pt", heard.first { it.first == "Canção de você" }.second)
+        assertEquals(mapOf("moda" to "pt", "g1" to "es", "g2" to "es", "g3" to "es", "g4" to "es", "g5" to "es", "カワキヲアメク" to "ja", "Canção de você" to "pt"), dao.languages() - "Rap do Naruto (ナルト)")
+    }
+
+    @Test fun `letras procuradas ao mesmo tempo`() = withDao { dao ->
+        repeat(40) { dao.insertSong(song("m$it", "a$it")) }
+        val now = java.util.concurrent.atomic.AtomicInteger(); val most = java.util.concurrent.atomic.AtomicInteger()
+        val asked = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val finder = LanguageFinder(dao, { asked += it.title; most.accumulateAndGet(now.incrementAndGet(), ::maxOf); delay(20); now.decrementAndGet(); english }, identify, { true }, pause = {})
+        assertEquals(0, finder.run())
+        assertEquals(40 to 40, asked.size to asked.distinct().size)
+        assertEquals(4, most.get())
+    }
+
+    @Test fun `letra só pelo título exige a mesma duração e um artista só`() {
+        fun row(name: String, artist: String, seconds: Int) = """{"trackName":"$name","artistName":"$artist","duration":$seconds,"plainLyrics":"um verso","syncedLyrics":"[00:01.00] um verso\n[00:05.00] outro"}"""
+        fun pick(title: String, vararg rows: String) = com.adrielmusic.app.online.pickByTitle("[" + rows.joinToString(",") + "]", title, 200_000)?.text
+        assertEquals("um verso", pick("Mar de Dentro", row("Mar de dentro", "Lia", 201), row("Mar de Dentro", "Lia", 240)))
+        assertEquals(null, pick("Mar de Dentro", row("Mar de dentro", "Lia", 201), row("Mar de Dentro", "Rui", 200)))
+        assertEquals(null, pick("Mar de Dentro", row("Mar de dentro (ao vivo)", "Lia", 200)))
+        assertEquals(null, pick("Hello", row("Hello", "Lia", 200)))
+        assertEquals("a \"b\"\nc", com.adrielmusic.app.ui.screens.textFromPage("\"a \\\"b\\\"\\nc\"")); assertEquals("", com.adrielmusic.app.ui.screens.textFromPage("null"))
     }
 
     @Test fun `idioma pelo som só com certeza`() {
@@ -139,6 +177,13 @@ class LanguageTest {
         val leading = part(notes("pl" to 0.42f, "en" to 0.1f, "de" to 0.1f, "ru" to 0.1f, "cs" to 0.1f, "sk" to 0.1f, "fi" to 0.08f))
         assertEquals(listOf("pl", ""), listOf(decide(leading), decide(leading, last = false)))
         assertEquals("fil", decide(part(notes("tl" to 0.9f))))
+        // O título desempata, mas só quando a rede também ouviu esse idioma, e nunca para o inglês.
+        fun hinted(tag: String, hint: String) = SongLanguage.decide(List(8) { part(notes(tag to 0.25f, "la" to 0.2f, "de" to 0.2f, "fr" to 0.2f, "ru" to 0.15f)) }, true, hint)
+        assertEquals(listOf("it", "", ""), listOf(hinted("it", "it"), hinted("it", "pt"), hinted("en", "en")))
+        // No começo, com dois trechos, é preciso mais folga; sem separar a voz, mais ainda.
+        val two = part(notes("es" to 0.6f, "pt" to 0.4f))
+        assertEquals(listOf("", "es"), listOf(decide(two, two, last = false), decide(two, two, two, two, last = false)))
+        assertEquals(listOf("es", "", "", ""), listOf(SongLanguage.quick(List(2) { notes("es" to 0.85f, "pt" to 0.15f) }), SongLanguage.quick(List(2) { notes("es" to 0.75f, "pt" to 0.25f) }), SongLanguage.quick(List(2) { notes("km" to 0.95f, "pt" to 0.05f) }), SongLanguage.quick(listOf(notes("es" to 1f)))))
     }
 
     @Test fun `som descrito como o Whisper aprendeu`() {
@@ -167,7 +212,7 @@ class LanguageTest {
         val title = "Dancin (feat. Luvli) - Krono Remix"
         val clues = artistClues(listOf(song(title).copy(artist = name)), name)
         assertEquals(listOf("krono", "luvli", "dancin"), clues)
-        val asked = mutableListOf<String>()
+        val asked = java.util.Collections.synchronizedList(mutableListOf<String>())
         val dir = File(context.cacheDir, "bio${System.nanoTime()}")
         fun search() = ArtistInfoSearch(dir, { null }) { asked += it; if ("//en." in it && "Krono" !in it) english.toString() else answer() }
         val info = search().of(name, clues, listOf(title))!!

@@ -15,15 +15,20 @@ import kotlin.math.min
 internal class VoiceEars(
     /** O SenseVoice aprendeu com a descrição do Kaldi; o FastConformer, com a do NeMo. */
     private val kaldi: Boolean = false,
-    mask: (FloatBuffer, FloatArray) -> Unit,
+    private val bands: Int = MELS,
+    /** Nulo para ouvir a música inteira, com os instrumentos. */
+    mask: ((FloatBuffer, FloatArray) -> Unit)?,
 ) {
     val frames = ArrayList<FloatArray>()
-    private val voice = VoiceOnly(mask, ::speech)
+    private val voice = mask?.let { VoiceOnly(it, ::speech) }
+    private var music: Resampler? = null
 
-    fun add(rate: Int, left: Float, right: Float) = voice.add(rate, left, right)
+    fun add(rate: Int, left: Float, right: Float) {
+        if (voice != null) voice.add(rate, left, right) else (music ?: Resampler(rate, RATE, ::speech).also { music = it }).add((left + right) / 2)
+    }
 
     fun finish() {
-        if (!voice.finish()) return
+        if (voice != null) { if (!voice.finish()) return } else (music ?: return).finish()
         if (!kaldi) repeat(WINDOW / 2) { speech(0f) }
     }
 
@@ -44,7 +49,7 @@ internal class VoiceEars(
         if (filled < WINDOW) return
         for (i in 0 until WINDOW) { re[i] = part[i] * shape[i]; im[i] = 0f }
         fft.forward(re, im)
-        frames += mels(filters) { it + FLOOR }
+        frames += mels(if (bands == MELS) filters else wideFilters) { it + FLOOR }
         part.copyInto(part, 0, HOP, WINDOW)
         filled -= HOP
     }
@@ -64,7 +69,7 @@ internal class VoiceEars(
         filled -= HOP
     }
 
-    private inline fun mels(filters: List<Pair<Int, FloatArray>>, floor: (Float) -> Float) = FloatArray(MELS) { m ->
+    private inline fun mels(filters: List<Pair<Int, FloatArray>>, floor: (Float) -> Float) = FloatArray(filters.size) { m ->
         val (first, weights) = filters[m]
         var sum = 0f
         for (k in weights.indices) { val at = first + k; sum += weights[k] * (re[at] * re[at] + im[at] * im[at]) }
@@ -74,6 +79,8 @@ internal class VoiceEars(
     companion object {
         const val RATE = VoiceOnly.RATE
         const val MELS = 80
+        /** O Parakeet ouve com mais detalhe. */
+        const val WIDE = 128
         private const val WINDOW = 512
         private const val HOP = 160
         /** A janela de 25 milésimos fica no meio das 512 amostras. */
@@ -86,10 +93,13 @@ internal class VoiceEars(
         }
 
         /** Triângulos na escala mel de Slaney, de 0 a 8 kHz, com área igual. */
-        private val filters: List<Pair<Int, FloatArray>> by lazy {
+        private val filters by lazy { slaney(MELS) }
+        private val wideFilters by lazy { slaney(WIDE) }
+
+        private fun slaney(bands: Int): List<Pair<Int, FloatArray>> {
             val top = 15 + ln(8.0) / ln(6.4) * 27
-            val edges = DoubleArray(MELS + 2) { val mel = top * it / (MELS + 1); if (mel < 15) mel * 200 / 3 else 1000 * exp((mel - 15) * ln(6.4) / 27) }
-            triangles(edges, { it }) { a, c -> 2 / (c - a) }
+            val edges = DoubleArray(bands + 2) { val mel = top * it / (bands + 1); if (mel < 15) mel * 200 / 3 else 1000 * exp((mel - 15) * ln(6.4) / 27) }
+            return triangles(edges, { it }) { a, c -> 2 / (c - a) }
         }
 
         private val hamming = FloatArray(SPOKEN) { (0.54 - 0.46 * cos(2 * PI * it / (SPOKEN - 1))).toFloat() }
@@ -102,7 +112,7 @@ internal class VoiceEars(
             triangles(DoubleArray(MELS + 2) { low + step * it }, ::mel) { _, _ -> 1.0 }
         }
 
-        private fun triangles(edges: DoubleArray, scale: (Double) -> Double, height: (Double, Double) -> Double) = List(MELS) { m ->
+        private fun triangles(edges: DoubleArray, scale: (Double) -> Double, height: (Double, Double) -> Double) = List(edges.size - 2) { m ->
             val a = edges[m]; val b = edges[m + 1]; val c = edges[m + 2]
             val all = FloatArray(WINDOW / 2 + 1) { k -> val f = scale(k * RATE.toDouble() / WINDOW); (max(0.0, min((f - a) / (b - a), (c - f) / (c - b))) * height(a, c)).toFloat() }
             val first = all.indexOfFirst { it > 0 }.coerceAtLeast(0)

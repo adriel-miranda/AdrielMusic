@@ -160,9 +160,11 @@ Quando o fundo se mexe, o cartão vira um vídeo MP4 de 8 segundos que recomeça
 
 O app entrega a imagem ou o vídeo ao Instagram, ao WhatsApp ou a outro app; quem publica é o usuário. O acesso direto aos Stories depende de o Instagram oferecer essa tela.
 
-### Widget e repetidas
+### Widget, repetidas e retiradas
 
-O widget da tela inicial tem capa, título e controles. **Configurações > Músicas repetidas** agrupa cópias pelo título, artista e duração; a cópia mantida herda playlists, favorito e audições.
+O widget da tela inicial tem capa, título e controles. **Configurações > Músicas repetidas** agrupa cópias pelo título, artista e duração e já marca a que mostra a foto e a biografia do artista (`suggestedCopy`); a pessoa pode escolher outra antes de remover; a cópia mantida herda playlists, favorito e audições.
+
+O que sai da biblioteca não volta nas buscas, nem com o arquivo renomeado ou em outra cópia da mesma gravação que continua no app (`MusicRepository.kt`, `isRemovedCopy`). A lista fica em **Configurações > Músicas retiradas**, onde dá para trazer uma ou todas de volta. **Esvaziar biblioteca** não conta como retirar: uma busca feita pela pessoa traz tudo de novo.
 
 ### Cópia de segurança
 
@@ -188,8 +190,9 @@ Cada música que entra na biblioteca recebe um gênero (`data/GenreFinder.kt`), 
 
 1. o que está gravado no arquivo;
 2. o que as outras músicas do mesmo artista têm, com preferência para o que a pessoa escolheu;
-3. o do artista no MusicBrainz ou, em "Gotye, Kimbra", o do primeiro. Se o acervo está ocupado, o app insiste com pausas enquanto está aberto e mostra em **Sem gênero** quantas músicas faltam. Só o nome do artista é enviado, e dá para desligar em **Configurações > Descobrir o gênero pela internet**.
-4. o palpite de uma IA que ouve quatro trechos da música no próprio celular, sem internet (`playback/SongGenre.kt`). Aparece como "palpite da IA" no menu da música, e o gênero do artista toma o lugar dele se for achado depois. Desliga em **Configurações > Descobrir o gênero ouvindo a música**.
+3. o do artista no MusicBrainz ou, em "Gotye, Kimbra", o do primeiro. Se o acervo está ocupado, o app insiste com pausas enquanto está aberto e mostra em **Sem gênero** quantas músicas faltam. Só o nome do artista é enviado, e dá para desligar em **Configurações > Descobrir o gênero pela internet**;
+4. o do álbum da música na Deezer, para quem o MusicBrainz não conhece (`online/DeezerGenres.kt`). Onde ela só diz "música brasileira" ou outra região, vale o que a maioria dos artistas parecidos canta. São enviados o título e o artista;
+5. o palpite de uma IA que ouve quatro trechos da música no próprio celular, sem internet (`playback/SongGenre.kt`). Aparece como "palpite da IA" no menu da música, e o gênero do artista toma o lugar dele se for achado depois. Desliga em **Configurações > Descobrir o gênero ouvindo a música**.
 
 O gênero do arquivo às vezes erra. Por isso, ele é comparado com as marcas do artista no MusicBrainz, e só dá lugar a elas quando são claras (`betterGenre`): "Alternative" em uma banda de nu metal vira nu metal, mas o reggae de quem também canta reggae fica. Linkin Park, Slipknot, Korn, Limp Bizkit e Papa Roach são nu metal mesmo sem internet.
 
@@ -203,9 +206,9 @@ O que a pessoa escolhe no menu da música, em **Gênero**, nunca é trocado pelo
 
 ### Idiomas
 
-**Biblioteca > Idiomas** separa as músicas pela língua em que são cantadas (`data/Languages.kt`, `LanguageFinder.kt`). O app procura a letra de cada música no LRCLIB, com o título e o artista, e o ML Kit reconhece a língua no próprio celular. Sem letra, vale a escrita do título (japonês, coreano, russo…) ou a língua das outras músicas do artista, com o aviso "(deduzido)". O que sobra fica em **Sem idioma** e pode ser escolhido à mão. Desliga em **Configurações > Descobrir o idioma pela letra**.
+**Biblioteca > Idiomas** separa as músicas pela língua em que são cantadas (`data/Languages.kt`, `LanguageFinder.kt`). O app procura a letra de cada música no LRCLIB, com o título e o artista, e o ML Kit reconhece a língua no próprio celular. Sem letra, vale a escrita do título (japonês, coreano, russo…) ou a língua das outras músicas do artista, com o aviso "(deduzido)". Sem essas pistas, valem gêneros cantados quase só em português, como sertanejo, pagode e piseiro. São quatro letras procuradas ao mesmo tempo. O que sobra fica em **Sem idioma** e pode ser escolhido à mão. Desliga em **Configurações > Descobrir o idioma pela letra**.
 
-As que continuam sem idioma são **ouvidas por uma IA dentro do app** (`playback/SongLanguage.kt`), uma por vez, com o app aberto. Ela escuta quatro trechos de 30 segundos, com e sem os instrumentos, e mais quatro se ainda houver dúvida. Usa a parte do [Whisper](https://github.com/openai/whisper) "base" (OpenAI, licença MIT) que reconhece 99 idiomas, enxuta para vir no app: nada é baixado nem enviado. Quando não há certeza, a música continua em **Sem idioma**; quando não há voz, vai para **Instrumental**. Em 103 músicas livres, em 10 idiomas, 72 respostas bateram com o rótulo, 21 ficaram sem resposta e 10 divergiram: nove sem voz, apesar do título, e uma cantada em catalão que estava marcada como instrumental. Pausa na economia de bateria e desliga em **Configurações > Descobrir o idioma ouvindo a música**.
+As que continuam sem idioma são **ouvidas por uma IA dentro do app** (`playback/SongLanguage.kt`), uma por vez, com o app aberto. Ela escuta dois trechos de 30 segundos com os instrumentos; se não bastar, separa a voz e ouve até oito. Três músicas do mesmo artista no mesmo idioma decidem as outras dele, e enquanto procura as letras ela já vai ouvindo. Usa a parte do [Whisper](https://github.com/openai/whisper) "base" (OpenAI, licença MIT) que reconhece 99 idiomas, enxuta para vir no app: nada é baixado nem enviado. Quando não há certeza, a música continua em **Sem idioma**; quando não há voz, vai para **Instrumental**. Em 103 músicas livres, em 10 idiomas, com a regra anterior, que ouvia sempre sem os instrumentos, 72 respostas bateram com o rótulo, 21 ficaram sem resposta e 10 divergiram: nove sem voz, apesar do título, e uma cantada em catalão que estava marcada como instrumental. Pausa na economia de bateria e desliga em **Configurações > Descobrir o idioma ouvindo a música**.
 
 ### Escolha da letra com tempo
 
@@ -213,7 +216,16 @@ O LRCLIB é aberto e tem versões com o tempo errado. `chooseTimed` compara as v
 
 ### Letra que o acervo não tem
 
-Quando o LRCLIB não tem a letra, vale para qualquer música: **Procurar na internet** abre no navegador uma pesquisa com o título e o artista, e **Colar letra** traz o texto copiado, que pode ser conferido antes de salvar (`OwnLyrics.kt`, `OwnLyricsScreen.kt`). Depois, o app procura no acervo os tempos para a letra colada, sem mudar o texto dela; se não houver, o celular ouve a música e encontra o tempo de cada verso, como explicado abaixo. **Corrigir ou trocar a letra**, no fim de qualquer letra, muda palavras erradas; com o mesmo número de versos, os tempos continuam. A letra da pessoa fica na cópia de segurança e nenhuma busca entra no lugar dela.
+O app coloca a letra sozinho em toda a biblioteca, sem ninguém pedir (`data/LyricsFinder.kt`), nesta ordem:
+
+1. o LRCLIB, pelo título e artista do arquivo;
+2. o LRCLIB de novo, pelo nome oficial da música, que a Deezer informa (`online/OfficialNames.kt`). Serve para nomes de vídeo: a gravação precisa durar o mesmo e ter o artista e uma palavra do título em comum;
+3. a letra de outra gravação da mesma música, ao vivo ou de estúdio, sem os tempos dela;
+4. **uma IA que ouve a música no próprio celular e escreve a letra**, já com os tempos (`playback/SongWriter.kt`). É o [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), da NVIDIA (CC BY 4.0), na versão do sherpa-onnx, para 25 idiomas europeus, entre eles português, inglês e espanhol. Não escreve em japonês, coreano nem chinês. São 488 MB baixados uma vez, só no Wi-Fi e com espaço sobrando, e depois 671 MB no aparelho, que precisa ter 4 GB de memória.
+
+A letra da IA **tem erros** e o app avisa isso no fim dela. Em 10 músicas livres com a letra conhecida, errou de 20% a 69% das palavras, metade delas abaixo de 34%; em 12 músicas marcadas como instrumentais, escreveu em uma só, que na verdade é cantada em catalão, e com certeza baixa demais para ser aceita. Uma vez por semana o app procura de novo, e a letra de verdade entra no lugar. Os dois passos desligam em **Configurações > Colocar a letra sozinho** e **Escrever a letra com IA**. Tudo isso acontece com o app aberto ou tocando.
+
+Quem preferir colocar a letra certa na hora tem **Procurar no Letras**, que abre o site dentro do app e traz a letra da página com um toque em **Usar esta letra** (`LyricsSiteScreen.kt`), **Procurar em outros sites** e **Colar letra**, com o texto conferido antes de salvar (`OwnLyrics.kt`, `OwnLyricsScreen.kt`). Depois, o app procura no acervo os tempos para a letra colada, sem mudar o texto dela; se não houver, o celular ouve a música e encontra o tempo de cada verso, como explicado abaixo. **Corrigir ou trocar a letra**, no fim de qualquer letra, muda palavras erradas; com o mesmo número de versos, os tempos continuam. A letra da pessoa fica na cópia de segurança e nenhuma busca entra no lugar dela.
 
 A busca entende títulos de vídeo: em 美波「カワキヲアメク」MV, o que está entre 「」 ou aspas é tratado como o nome da música, e o resto também vale como artista, porque o nome dele pode estar em outra escrita.
 
@@ -294,7 +306,7 @@ windows/
 | --- | --- |
 | Música e áudio | Pedida só quando você toca em "Encontrar minhas músicas" ou "Buscar no celular"; depois, o app acha as músicas novas ao abrir |
 | Serviço em primeiro plano, manter ativo | Continuar tocando com a tela apagada |
-| Internet e estado da rede | Pesquisar, ouvir prévias, baixar músicas, buscar letras, gêneros, biografias e fotos de artistas, baixar o tradutor e, se você ligar, atender o computador |
+| Internet e estado da rede | Pesquisar, ouvir prévias, baixar músicas, buscar letras, gêneros, biografias e fotos de artistas, baixar o tradutor e, no Wi-Fi, a IA que escreve letras e, se você ligar, atender o computador |
 | Sobrepor a outros apps | Só para o mini player sobre os outros apps, se você ligar e autorizar |
 | Dispositivos conectados em primeiro plano, Wi-Fi multicast | Só com **Ouvir no computador** ligado, para o computador ouvir com a tela do celular apagada |
 

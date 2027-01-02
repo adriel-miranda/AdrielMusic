@@ -1,6 +1,7 @@
 package com.adrielmusic.app.ui.screens
 
 import androidx.compose.ui.platform.LocalContext
+import com.adrielmusic.app.online.SpeechPack
 import com.adrielmusic.app.playback.EqPreset
 import com.adrielmusic.app.widget.PlayerWidget
 import androidx.compose.foundation.clickable
@@ -45,7 +46,7 @@ import com.adrielmusic.app.ui.songCount
 fun SettingsScreen(
     settings: Settings, songTotal: Int, onlyCopies: Int, update: ((Settings) -> Settings) -> Unit,
     onPickFiles: () -> Unit, onScan: () -> Unit, onCheckFiles: () -> Unit, onClearLibrary: () -> Unit, onClearListening: () -> Unit,
-    onEqualizer: () -> Unit, onDuplicates: () -> Unit, onBackup: () -> Unit, onTv: () -> Unit, computersOn: Boolean, onComputer: () -> Unit,
+    onEqualizer: () -> Unit, onDuplicates: () -> Unit, removedTotal: Int, onRemoved: () -> Unit, onBackup: () -> Unit, onTv: () -> Unit, computersOn: Boolean, onComputer: () -> Unit,
     karaokes: Int, karaokeBytes: Long, onClearKaraokes: () -> Unit, speechBytes: Long, onClearSpeech: () -> Unit, onNoFloating: () -> Unit, onBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -98,16 +99,19 @@ fun SettingsScreen(
             Group("Biblioteca")
             Action("Cópia de segurança", "Salve ou restaure playlists, favoritas, histórico e ajustes", onBackup)
             Toggle("Encontrar músicas novas sozinho", "Ao abrir o app, se a busca no celular já foi permitida", settings.autoScan) { v -> update { it.copy(autoScan = v) } }
-            Toggle("Descobrir o gênero pela internet", "Quando o arquivo não informa. Só o nome do artista é enviado, ao MusicBrainz", settings.findGenres) { v -> update { it.copy(findGenres = v) } }
+            Toggle("Descobrir o gênero pela internet", "Quando o arquivo não informa. O artista é enviado ao MusicBrainz e, se ele não o conhece, o título e o artista à Deezer", settings.findGenres) { v -> update { it.copy(findGenres = v) } }
             Toggle("Descobrir o gênero ouvindo a música", "Uma IA dentro do app dá um palpite nas que continuam sem gênero. Nada é enviado", settings.hearGenres) { v -> update { it.copy(hearGenres = v) } }
             Toggle("Descobrir o idioma pela letra", "Procura a letra de cada música no LRCLIB, com o título e o artista. A língua é reconhecida no celular", settings.findLanguages) { v -> update { it.copy(findLanguages = v) } }
             Toggle("Descobrir o idioma ouvindo a música", "Uma IA dentro do app ouve as que ficaram sem letra, com o app aberto. Pausa na economia de bateria. Nada é enviado", settings.hearLanguages) { v -> update { it.copy(hearLanguages = v) } }
+            Toggle("Colocar a letra sozinho", "Procura a letra de todas as músicas no LRCLIB. Se não achar pelo nome do arquivo, pergunta à Deezer o nome oficial. O título e o artista são enviados", settings.findLyrics) { v -> update { it.copy(findLyrics = v) } }
+            Toggle("Escrever a letra com IA", "Quando ninguém tem a letra, o celular ouve a música e escreve, com alguns erros. Baixa a IA uma vez (${megabytes(SpeechPack.WRITER.bytes)}), só no Wi-Fi. Pausa na economia de bateria. O som não é enviado", settings.writeLyrics) { v -> update { it.copy(writeLyrics = v) } }
             Action("Escolher arquivos", "Adicione uma ou várias músicas", onPickFiles)
-            Action("Buscar no celular", "Traz todas as músicas, até as que você tinha removido. Gravações de voz ficam de fora", onScan)
+            Action("Buscar no celular", "Traz as músicas novas. As que você retirou e as gravações de voz ficam de fora", onScan)
             Action("Músicas repetidas", "Encontra cópias da mesma música para você escolher qual manter", onDuplicates)
+            Action("Músicas retiradas", if (removedTotal == 0) "As que você tirar ficam aqui e não voltam nas buscas" else "${songCount(removedTotal)} fora das buscas. Toque para ver ou trazer de volta", onRemoved)
             Action("Verificar arquivos", "Procura músicas que foram apagadas ou movidas", onCheckFiles)
             if (karaokes > 0) Action("Apagar karaokês preparados", "${songCount(karaokes)}, ${megabytes(karaokeBytes)}") { confirmKaraokes = true }
-            if (speechBytes > 0) Action("Apagar o que acompanha o canto", "${megabytes(speechBytes)}, usados para encontrar o tempo dos versos") { confirmSpeech = true }
+            if (speechBytes > 0) Action("Apagar a IA das letras", "${megabytes(speechBytes)}, usados para escrever letras e encontrar o tempo dos versos") { confirmSpeech = true }
             if (songTotal > 0) {
                 Action("Esvaziar biblioteca", songCount(songTotal)) { confirmClear = true }
             }
@@ -118,7 +122,7 @@ fun SettingsScreen(
                 Wordmark(24.sp)
                 Text("Suas músicas, sempre com você!", Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodyLarge)
                 Text(
-                    "Versão ${BuildConfig.VERSION_NAME}\nSuas músicas e playlists ficam somente neste aparelho e tocam sem internet. A internet é usada para pesquisar e baixar músicas, buscar letras e gêneros e baixar o tradutor. A tradução é feita no aparelho pelo Google ML Kit, que envia ao Google dados técnicos de uso, sem a letra.\nA separação de voz do karaokê é feita no aparelho com o modelo Spleeter, da Deezer. O tempo dos versos é encontrado no aparelho com os modelos FastConformer, da NVIDIA, e SenseVoice, da Alibaba (FunASR), baixados só quando você pede. O idioma das músicas sem letra é reconhecido no aparelho com o modelo Whisper, da OpenAI.\nFonte Montserrat, licença SIL OFL 1.1.",
+                    "Versão ${BuildConfig.VERSION_NAME}\nSuas músicas e playlists ficam somente neste aparelho e tocam sem internet. A internet é usada para pesquisar e baixar músicas, buscar letras e gêneros e baixar o tradutor. A tradução é feita no aparelho pelo Google ML Kit, que envia ao Google dados técnicos de uso, sem a letra.\nA separação de voz do karaokê é feita no aparelho com o modelo Spleeter, da Deezer. O tempo dos versos é encontrado no aparelho com os modelos FastConformer, da NVIDIA, e SenseVoice, da Alibaba (FunASR), baixados só quando você pede. As letras escritas pela IA usam o modelo Parakeet TDT 0.6B v3, da NVIDIA (licença CC BY 4.0), no próprio aparelho. O idioma das músicas sem letra é reconhecido no aparelho com o modelo Whisper, da OpenAI.\nFonte Montserrat, licença SIL OFL 1.1.",
                     Modifier.padding(top = 10.dp), style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -133,8 +137,8 @@ fun SettingsScreen(
     }
     if (confirmSpeech) {
         ConfirmDialog(
-            "Apagar o que acompanha o canto?", "Libera ${megabytes(speechBytes)}. As letras que já acompanham o canto continuam assim; para as próximas, será preciso baixar de novo.",
-            "Apagar", { confirmSpeech = false }, onClearSpeech,
+            "Apagar a IA das letras?", "Libera ${megabytes(speechBytes)} e desliga “Escrever a letra com IA”. As letras prontas continuam no app; para outras, será preciso baixar de novo.",
+            "Apagar", { confirmSpeech = false }, { update { it.copy(writeLyrics = false) }; onClearSpeech() },
         )
     }
     if (confirmHistory) {
@@ -146,7 +150,7 @@ fun SettingsScreen(
     if (confirmClear) {
         ConfirmDialog(
             "Esvaziar a biblioteca?",
-            "As ${songCount(songTotal)} saem do app, das playlists e dos favoritos. Os arquivos originais não são apagados do celular." +
+            "As ${songCount(songTotal)} saem do app, das playlists e dos favoritos. Os arquivos originais não são apagados do celular, e “Buscar no celular” traz essas músicas de novo. As que você já tinha retirado continuam fora." +
                 if (onlyCopies > 0) "\n\nAtenção: ${songCount(onlyCopies)} que você baixou por dentro do app serão apagadas de vez." else "",
             "Esvaziar", { confirmClear = false }, onClearLibrary,
         )

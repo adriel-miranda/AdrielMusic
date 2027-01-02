@@ -42,7 +42,7 @@ class SongGenre(private val context: Context) : GenreListener {
 
     private fun scores(patches: List<FloatArray>): FloatArray {
         val before = Process.getThreadPriority(Process.myTid())
-        Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
+        Process.setThreadPriority(LOW_PRIORITY)
         try {
             val input = ByteBuffer.allocateDirect(patches.size * PATCH * MELS * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
             patches.forEach(input::put)

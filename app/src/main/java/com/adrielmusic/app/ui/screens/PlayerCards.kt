@@ -1,7 +1,13 @@
 package com.adrielmusic.app.ui.screens
 
 import com.adrielmusic.app.ui.aboutWhom
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -20,6 +26,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.adrielmusic.app.data.Lyrics
 import com.adrielmusic.app.data.LyricLine
+import com.adrielmusic.app.data.LyricsFinder
 import com.adrielmusic.app.data.Song
 import com.adrielmusic.app.playback.VerseTiming
 import com.adrielmusic.app.data.albumKey
@@ -43,6 +50,8 @@ class PlayerLinks(
     val timing: VerseTiming? = null,
     /** Guarda a letra que a pessoa colou ou corrigiu. */
     val writeLyrics: suspend (Song, String) -> Lyrics? = { _, _ -> null }, val deleteLyrics: suspend (Song) -> Unit = {},
+    /** Procura e escreve letras sozinho. */
+    val lyricsFinder: LyricsFinder? = null,
 )
 
 private val shape = RoundedCornerShape(16.dp)
@@ -58,7 +67,7 @@ private fun Card(title: String, content: @Composable ColumnScope.() -> Unit) =
 
 /** Alguns versos em volta do atual, na cor da capa. Leva à letra inteira. */
 @Composable
-internal fun LyricsCard(result: Result<Lyrics?>?, searching: Boolean, lines: List<LyricLine>, current: Int, verses: Map<String, String>, onOpen: () -> Unit) {
+internal fun LyricsCard(result: Result<Lyrics?>?, searching: Boolean, lines: List<LyricLine>, current: Int, verses: Map<String, String>, ai: String? = null, onOpen: () -> Unit) {
     val back = lerp(LocalPlayerColors.current[0], Color.Black, 0.55f)
     val lyrics = result?.getOrNull()
     val plain = remember(lyrics?.text) { lyrics?.text.orEmpty().lines().map(String::trim).filter { it.isNotEmpty() }.take(SHOWN) }
@@ -68,13 +77,21 @@ internal fun LyricsCard(result: Result<Lyrics?>?, searching: Boolean, lines: Lis
             val style = MaterialTheme.typography.titleLarge
             when {
                 lines.isNotEmpty() -> {
-                    val from = (current - 1).coerceIn(0, (lines.size - SHOWN).coerceAtLeast(0))
-                    lines.subList(from, (from + SHOWN).coerceAtMost(lines.size)).forEachIndexed { i, line ->
-                        val color = Color.White.copy(alpha = if (from + i == current) 1f else if (from + i < current) 0.45f else 0.68f)
-                        Column(Modifier.padding(vertical = 5.dp)) {
-                            Text(line.text.ifEmpty { "♪" }, style = style, color = color)
-                            verses[line.text]?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = color) }
+                    // A caixa tem sempre o mesmo tamanho; os versos, de uma ou mais linhas, sobem por dentro dela.
+                    val height = with(LocalDensity.current) { (style.lineHeight * TALL).toDp() }
+                    val list = remember(lines) { LazyListState((current - 1).coerceAtLeast(0)) }
+                    LaunchedEffect(list, current) { list.animateScrollToItem((current - 1).coerceAtLeast(0)) }
+                    Box(Modifier.fillMaxWidth().height(height).testTag("previa")) {
+                        LazyColumn(Modifier.fillMaxSize(), list, userScrollEnabled = false) {
+                            itemsIndexed(lines) { i, line ->
+                                val color by animateColorAsState(Color.White.copy(alpha = if (i == current) 1f else if (i < current) 0.45f else 0.68f), label = "verso")
+                                Column(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+                                    Text(line.text.ifEmpty { "♪" }, style = style, color = color)
+                                    verses[line.text]?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = color) }
+                                }
+                            }
                         }
+                        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(36.dp).background(Brush.verticalGradient(listOf(back.copy(alpha = 0f), back))))
                     }
                 }
                 plain.isNotEmpty() -> plain.forEach { Text(it, Modifier.padding(vertical = 5.dp), style = style, color = Color.White.copy(alpha = 0.8f)) }
@@ -82,7 +99,7 @@ internal fun LyricsCard(result: Result<Lyrics?>?, searching: Boolean, lines: Lis
                     when {
                         result == null -> if (searching) "Procurando a letra…" else "Toque para procurar a letra desta música."
                         result.isFailure -> "Não foi possível buscar a letra. Confira a internet."
-                        else -> "Não encontrei a letra desta música. Toque para colocar."
+                        else -> ai ?: "Não encontrei a letra desta música. Toque para colocar."
                     },
                     style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.8f),
                 )
@@ -93,6 +110,8 @@ internal fun LyricsCard(result: Result<Lyrics?>?, searching: Boolean, lines: Lis
 }
 
 private const val SHOWN = 5
+/** Altura da prévia, em linhas de verso. */
+private const val TALL = 11
 
 /** Artista, créditos e mais músicas da biblioteca. [visible] fica verdadeiro quando a pessoa rola até aqui: só então a biografia é procurada. */
 @Composable

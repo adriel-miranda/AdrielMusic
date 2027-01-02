@@ -130,8 +130,19 @@ interface MusicDao {
     @Query("SELECT coverPath FROM playlists WHERE id = :id")
     suspend fun playlistCover(id: Long): String?
 
-    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun ignore(files: List<IgnoredFile>)
+
+    /** Da cópia de segurança: o que o aparelho já sabe continua valendo. */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun addIgnored(files: List<IgnoredFile>)
+
+    @Query("SELECT * FROM ignored_files")
+    suspend fun ignoredFiles(): List<IgnoredFile>
+
+    /** As que não voltam nas buscas, da retirada mais recente à mais antiga. */
+    @Query("SELECT * FROM ignored_files WHERE keepOut ORDER BY removedAt DESC, title COLLATE NOCASE, fileKey COLLATE NOCASE")
+    fun observeRemoved(): Flow<List<IgnoredFile>>
 
     @Query("DELETE FROM ignored_files WHERE fileKey = :key")
     suspend fun stopIgnoring(key: String)
@@ -239,7 +250,7 @@ interface MusicDao {
             addToPlaylist(id, saved.songKeys.mapNotNull(ids::get))
             if (known == null) insertListEntries(saved.entries.map { (entry, key) -> entry.copy(playlistId = id, songId = key?.let(ids::get)) })
         }
-        ignore(backup.ignored.filter { songByFileKey(it) == null }.map(::IgnoredFile))
+        addIgnored(backup.ignored.filter { songByFileKey(it.fileKey) == null })
         addListens(backup.listens)
         addLyrics(backup.lyrics)
         addLoudness(backup.loudness)
@@ -277,6 +288,30 @@ interface MusicDao {
 
     @Query("SELECT * FROM lyrics WHERE fileKey = :fileKey")
     fun observeLyrics(fileKey: String): Flow<Lyrics?>
+
+    /** Não entra no lugar de nenhuma outra; devolve se ficou. */
+    suspend fun addAiLyrics(lyrics: Lyrics): Boolean = insertLyrics(lyrics) != -1L
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertLyrics(lyrics: Lyrics): Long
+
+    @Query("SELECT COUNT(*) FROM songs")
+    fun observeSongCount(): Flow<Int>
+
+    @Query("SELECT fileKey, rule FROM lyrics")
+    suspend fun lyricsKinds(): List<LyricsKind>
+
+    @Query("SELECT * FROM lyrics_tries WHERE fileKey = :fileKey")
+    suspend fun lyricsTry(fileKey: String): LyricsTry?
+
+    @Query("SELECT * FROM lyrics_tries")
+    suspend fun lyricsTries(): List<LyricsTry>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun saveLyricsTry(value: LyricsTry)
+
+    @Query("DELETE FROM lyrics_tries WHERE fileKey = :fileKey")
+    suspend fun deleteLyricsTry(fileKey: String)
 
     @Query("UPDATE lyrics SET offsetMs = :offsetMs WHERE fileKey = :fileKey")
     suspend fun setLyricsOffset(fileKey: String, offsetMs: Long)
@@ -365,6 +400,8 @@ data class Lyrics(
 ) {
     companion object {
         const val RULE = 3
+        /** Escrita pelo celular, ouvindo a música, porque nenhum acervo a tem. Dá lugar à de verdade quando ela aparece. */
+        const val AI = -1
         /** Colada ou corrigida pela pessoa: nunca é trocada por uma busca. */
         const val OWN = 1_000
         /** Primeira linha dos tempos que o próprio celular encontrou ouvindo a música. */
@@ -374,7 +411,24 @@ data class Lyrics(
     }
 }
 
-@Database(entities = [Song::class, Playlist::class, PlaylistSong::class, IgnoredFile::class, Listen::class, ListEntry::class, Lyrics::class, SongLoudness::class], version = 11)
+/** Uma música cuja letra foi procurada e não foi encontrada. */
+@Entity(tableName = "lyrics_tries")
+data class LyricsTry(
+    @PrimaryKey val fileKey: String,
+    /** O título e o artista da procura: com outros, vale procurar de novo. */
+    val asked: String, val searchedAt: Long,
+    /** A IA já ouviu e não entendeu o canto. */
+    val heard: Boolean = false,
+) {
+    fun isOld(now: Long) = now - searchedAt !in 0..7 * 24 * 60 * 60 * 1000L
+}
+
+val Song.askedLyrics get() = "$title\n$artist"
+
+/** O que já se sabe da letra de cada música, sem trazer os versos. */
+data class LyricsKind(val fileKey: String, val rule: Int)
+
+@Database(entities = [Song::class, Playlist::class, PlaylistSong::class, IgnoredFile::class, Listen::class, ListEntry::class, Lyrics::class, LyricsTry::class, SongLoudness::class], version = 12)
 abstract class MusicDatabase : RoomDatabase() {
     abstract fun dao(): MusicDao
 }
@@ -464,4 +518,17 @@ val MIGRATION_9_10 = object : Migration(9, 10) {
 val MIGRATION_10_11 = object : Migration(10, 11) {
     override fun migrate(db: SupportSQLiteDatabase) =
         db.execSQL("UPDATE songs SET genreState = 1, genreHint = CASE WHEN genre <> '' AND genreHint = 0 THEN 4 ELSE genreHint END WHERE genreState = 2")
+}
+
+/** 2.19: guarda o que foi retirado com nome, artista e duração, para não voltar nas buscas. */
+val MIGRATION_11_12 = object : Migration(11, 12) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        for (column in listOf("title TEXT NOT NULL DEFAULT ''", "artist TEXT NOT NULL DEFAULT ''", "durationMs INTEGER NOT NULL DEFAULT 0", "removedAt INTEGER NOT NULL DEFAULT 0", "keepOut INTEGER NOT NULL DEFAULT 1")) {
+            db.execSQL("ALTER TABLE ignored_files ADD COLUMN $column")
+        }
+        // As que ficaram sem resposta, ou só com o palpite da IA, são procuradas de novo no outro acervo e ouvidas com as regras novas.
+        db.execSQL("UPDATE songs SET genreState = 1 WHERE genreState = 2 AND (genre = '' OR genreHint = 1)")
+        db.execSQL("UPDATE songs SET languageState = 1 WHERE languageState = -1")
+        db.execSQL("CREATE TABLE IF NOT EXISTS lyrics_tries (fileKey TEXT NOT NULL, asked TEXT NOT NULL, searchedAt INTEGER NOT NULL, heard INTEGER NOT NULL, PRIMARY KEY(fileKey))")
+    }
 }

@@ -27,9 +27,12 @@ import androidx.lifecycle.viewModelScope
 import com.adrielmusic.app.AdrielMusicApp
 import com.adrielmusic.app.data.Album
 import com.adrielmusic.app.data.Artist
+import com.adrielmusic.app.data.IgnoredFile
 import com.adrielmusic.app.data.ImportResult
 import com.adrielmusic.app.data.ListEntry
 import com.adrielmusic.app.data.ListeningHistory
+import com.adrielmusic.app.data.ArtistFound
+import com.adrielmusic.app.data.mainArtist
 import com.adrielmusic.app.data.Lyrics
 import com.adrielmusic.app.data.Playlist
 import com.adrielmusic.app.data.Settings
@@ -117,6 +120,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     init {
         classifySongs()
         findLanguages()
+        findLyrics()
         // Sempre que a biblioteca muda, as listas incompletas são conferidas de novo.
         viewModelScope.launch {
             library.filter { it.loaded }.map { lib -> lib.songs.mapTo(HashSet()) { Triple(it.id, it.title, it.artist) } }
@@ -161,6 +165,16 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                         if (unknown == 0) "" else if (found > 0 && heard == 0 && settings.value.hearLanguages) "A IA vai ouvir ${songCount(unknown)} sem letra." else "${songCount(unknown)} sem idioma: escolha em Biblioteca, Idiomas.",
                 )
             }
+        }
+    }
+
+    /** Coloca a letra em todas, sem ninguém pedir. */
+    private fun findLyrics() {
+        app.lyricsFinder.watch(app.scope)
+        viewModelScope.launch { settings.map { it.findLyrics to it.writeLyrics }.distinctUntilChanged().drop(1).collect { app.lyricsFinder.check() } }
+        viewModelScope.launch { app.lyricsFinder.state.map { it.need }.distinctUntilChanged().collect { app.verseTiming.countBytes() } }
+        viewModelScope.launch {
+            app.lyricsFinder.results.collect { (found, written) -> say(if (found > 0) "Letra encontrada em ${songCount(found)}." else "A IA escreveu a letra de ${songCount(written)}.") }
         }
     }
 
@@ -224,13 +238,14 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             repository.dao.mergeInto(keep, copies)
             forgetKaraoke(copies)
             repository.removeSongs(copies)
-            say(if (copies.size == 1) "Uma cópia saiu da biblioteca." else "${copies.size} cópias saíram da biblioteca.")
+            say(if (copies.size == 1) "Uma cópia saiu da biblioteca e não volta nas buscas." else "${copies.size} cópias saíram da biblioteca e não voltam nas buscas.")
         }
     }
 
     val sleepTimer get() = app.sleepTimer
     val karaoke get() = app.karaoke
     val verseTiming get() = app.verseTiming
+    val lyricsFinder get() = app.lyricsFinder
     val computers get() = app.computers
 
     fun listenOnComputer(on: Boolean) {
@@ -324,6 +339,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     /** As pistas da biblioteca que dizem quem é o artista. */
     private suspend fun cluesOf(name: String) =
         withContext(Dispatchers.Default) { library.value.songs.let { songs -> artistClues(songs, name) to songsWithArtist(songs, name).map { it.title } } }
+
+    /** Se o nome que está na música leva à página do artista, como no player. */
+    suspend fun findArtist(artist: String): ArtistFound {
+        val name = mainArtist(artist) { known -> library.value.artists.any { it.name.equals(known, ignoreCase = true) } }
+        return ArtistFound(artistPhoto(name) is PhotoState.Found, artistPage(name) is ArtistPage.Found)
+    }
 
     suspend fun artistPage(name: String): ArtistPage = try {
         cluesOf(name).let { (clues, titles) -> app.artists.of(name, clues, titles) }?.let { ArtistPage.Found(it) } ?: ArtistPage.NotFound
@@ -494,11 +515,31 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun removeSongs(songs: List<Song>) {
+    /** As músicas que não voltam nas buscas. */
+    val removedFiles = repository.removedFiles.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun bringBack(files: List<IgnoredFile>) {
+        app.scope.launch {
+            val back = repository.bringBack(files)
+            val lost = files.size - back
+            say(
+                when {
+                    lost == 0 -> if (back == 1) "“${files[0].displayTitle}” voltou para a biblioteca." else "$back músicas voltaram para a biblioteca."
+                    back == 0 -> "Não achei o arquivo no celular. Se ele estiver em outra pasta, use “Escolher arquivos”."
+                    else -> "${if (back == 1) "1 música voltou" else "$back músicas voltaram"}. De $lost não achei o arquivo no celular."
+                },
+            )
+        }
+    }
+
+    /** Recomeçar do zero: a próxima busca pedida traz estas de novo, mas não as que já tinham sido retiradas. */
+    fun clearLibrary(songs: List<Song>) = removeSongs(songs, keepOut = false)
+
+    fun removeSongs(songs: List<Song>, keepOut: Boolean = true) {
         player.forget(songs.map { it.id }.toSet())
         app.scope.launch {
             forgetKaraoke(songs)
-            repository.removeSongs(songs)
+            repository.removeSongs(songs, keepOut)
             say(if (songs.size == 1) "“${songs[0].title}” saiu da biblioteca." else "${songs.size} músicas saíram da biblioteca.")
         }
     }
@@ -585,6 +626,7 @@ private fun ImportResult.describe(whenEmpty: String): String {
     val parts = buildList {
         if (added > 0) add(count(added, "música adicionada", "músicas adicionadas"))
         if (duplicates > 0) add(count(duplicates, "já estava na biblioteca", "já estavam na biblioteca"))
+        if (removed > 0) add(count(removed, "retirada por você ficou de fora", "retiradas por você ficaram de fora"))
         if (failed > 0) add(count(failed, "arquivo não pôde ser lido", "arquivos não puderam ser lidos"))
     }
     return if (parts.isEmpty()) whenEmpty else parts.joinToString(", ") + "."

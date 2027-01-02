@@ -21,6 +21,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -30,7 +31,8 @@ import java.io.File
 import java.security.MessageDigest
 
 data class ImportProgress(val done: Int, val total: Int)
-data class ImportResult(val added: Int, val duplicates: Int, val failed: Int)
+/** [removed]: ficaram de fora porque a pessoa já as tinha retirado. */
+data class ImportResult(val added: Int, val duplicates: Int, val failed: Int, val removed: Int = 0)
 
 /** Biblioteca: importa arquivos, lê as informações das músicas e cuida das playlists. */
 class MusicRepository(
@@ -55,11 +57,11 @@ class MusicRepository(
     val canScan
         get() = ContextCompat.checkSelfPermission(context, AUDIO_PERMISSION) == PackageManager.PERMISSION_GRANTED
 
-    /** Procura músicas no aparelho a pedido do usuário; traz de volta até as que ele tinha tirado. */
+    /** Procura músicas no aparelho a pedido do usuário. As que ele retirou não voltam, a não ser que tenha esvaziado a biblioteca. */
     fun scanDevice(onDone: (ImportResult) -> Unit) {
         appScope.launch {
-            val found = findOnDevice(includeIgnored = true)
-            runImport(found.new, fromPicker = false) { onDone(it.copy(duplicates = it.duplicates + found.known)) }
+            val found = findOnDevice(asked = true)
+            runImport(found.new, fromPicker = false) { onDone(it.copy(duplicates = it.duplicates + found.known, removed = it.removed + found.removed)) }
         }
     }
 
@@ -70,7 +72,7 @@ class MusicRepository(
     suspend fun sync(addNew: Boolean): Int {
         refreshAvailability()
         if (!addNew || !canScan || importLock.isLocked) return 0
-        val found = findOnDevice(includeIgnored = false)
+        val found = findOnDevice(asked = false)
         if (found.new.isEmpty()) return 0
         val result = importAll(found.new, fromPicker = false)
         refreshAvailability()
@@ -104,15 +106,15 @@ class MusicRepository(
 
     private class DeviceFile(val uri: Uri, val key: String, val isRecording: Boolean)
 
-    private class Found(val new: List<Uri>, val known: Int)
+    private class Found(val new: List<Uri>, val known: Int, val removed: Int)
 
     /** Uma única consulta ao Android; só abre os arquivos que ainda não estão na biblioteca. */
-    private suspend fun findOnDevice(includeIgnored: Boolean): Found = withContext(Dispatchers.IO) {
+    private suspend fun findOnDevice(asked: Boolean): Found = withContext(Dispatchers.IO) {
         val missing = _missing.value
         val known = dao.allSongs().filterNot { it.id in missing }.mapTo(HashSet()) { it.fileKey }
-        val ignored = if (includeIgnored) emptySet() else dao.ignoredKeys().toSet()
+        val ignored = dao.ignoredFiles().filter { it.keepOut || !asked }.mapTo(HashSet()) { it.fileKey }
         val files = runCatching { queryMediaStore() }.getOrDefault(emptyList())
-        Found(files.filter { (_, key) -> key !in known && key !in ignored }.map { it.first }, files.count { it.second in known })
+        Found(files.filter { (_, key) -> key !in known && key !in ignored }.map { it.first }, files.count { it.second in known }, files.count { it.second !in known && it.second in ignored })
     }
 
     private fun runImport(uris: List<Uri>, fromPicker: Boolean, onDone: (ImportResult) -> Unit) {
@@ -123,44 +125,90 @@ class MusicRepository(
         }
     }
 
-    private suspend fun importAll(uris: List<Uri>, fromPicker: Boolean): ImportResult = importLock.withLock {
+    /** As retiradas pelo usuário, prontas para comparar com cada arquivo novo. */
+    private class Removed(files: List<IgnoredFile>) {
+        val keys = files.mapTo(HashSet()) { it.fileKey }
+        private val recordings = files.filter { it.title.isNotBlank() }.map { it to Recording(it.title, it.artist, it.durationMs) }.groupBy { it.second.key }
+
+        fun sameAs(recording: Recording) = recordings[recording.key].orEmpty().filter { it.second.isSame(recording) }.map { it.first }
+    }
+
+    private enum class Outcome { ADDED, KNOWN, REMOVED }
+
+    /** Com [bringBack], o usuário pediu estas de volta: nada as barra. */
+    private suspend fun importAll(uris: List<Uri>, fromPicker: Boolean, bringBack: Boolean = false): ImportResult = importLock.withLock {
+        val out = Removed(if (bringBack) emptyList() else dao.ignoredFiles().filter { it.keepOut })
+        var removed = 0
         var added = 0
         var duplicates = 0
         var failed = 0
         try {
             uris.forEachIndexed { i, uri ->
                 _progress.value = ImportProgress(i, uris.size)
-                val outcome = runCatching { withContext(Dispatchers.IO) { importOne(uri, fromPicker) } }
+                val outcome = runCatching { withContext(Dispatchers.IO) { importOne(uri, fromPicker, out) } }
                 when (outcome.getOrNull()) {
-                    true -> added++
-                    false -> duplicates++
+                    Outcome.ADDED -> added++
+                    Outcome.KNOWN -> duplicates++
+                    Outcome.REMOVED -> removed++
                     null -> failed++
                 }
             }
         } finally {
             _progress.value = null
         }
-        ImportResult(added, duplicates, failed)
+        ImportResult(added, duplicates, failed, removed)
     }
 
-    /** true = adicionada, false = já estava na biblioteca, exceção = arquivo inválido. */
-    private suspend fun importOne(source: Uri, fromPicker: Boolean): Boolean {
+    /** Exceção = arquivo inválido. */
+    private suspend fun importOne(source: Uri, fromPicker: Boolean, out: Removed): Outcome {
         val (name, size) = describe(source)
         val key = "$name|$size"
         val existing = dao.songByFileKey(key)
-        dao.stopIgnoring(key)
-        if (existing != null && isReadable(existing.uri)) return false
+        if (existing == null && key in out.keys) return Outcome.REMOVED
+        if (existing != null && isReadable(existing.uri)) return Outcome.KNOWN
 
         // Lê antes de guardar, para não deixar cópia nem permissão de um arquivo que não é áudio.
         val tags = readTags(source, name)
+        if (existing == null && !fromPicker && isRemovedCopy(tags, size, out)) {
+            // Guarda este arquivo também, para não precisar abri-lo de novo a cada busca.
+            dao.ignore(listOf(tags.copy(fileKey = key).asRemoved()))
+            tags.artworkPath?.let { if (dao.countArtworkUses(it) == 0) File(it).delete() }
+            return Outcome.REMOVED
+        }
+        dao.stopIgnoring(key)
         val uri = if (fromPicker) keepAccess(source, name) else source
         if (existing != null) {
             dao.updateUri(existing.id, uri.toString())
-            return true
+            return Outcome.ADDED
         }
-        return dao.insertSong(
-            tags.copy(uri = uri.toString(), fileKey = key, addedAt = System.currentTimeMillis()),
-        ) != -1L
+        val id = dao.insertSong(tags.copy(uri = uri.toString(), fileKey = key, addedAt = System.currentTimeMillis()))
+        return if (id != -1L) Outcome.ADDED else Outcome.KNOWN
+    }
+
+    /**
+     * Se o arquivo achado na busca é uma música retirada com outro nome: o mesmo arquivo renomeado ou mais uma cópia da gravação
+     * que continua na biblioteca. Uma gravação retirada que não está mais lá pode entrar por um arquivo diferente.
+     */
+    private suspend fun isRemovedCopy(found: Song, size: Long, out: Removed): Boolean {
+        val recording = found.recording
+        val same = out.sameAs(recording)
+        if (same.isEmpty()) return false
+        return same.any { it.fileKey.substringAfterLast('|') == size.toString() } || dao.allSongs().any { it.id !in _missing.value && it.recording.isSame(recording) }
+    }
+
+    private fun Song.asRemoved(keepOut: Boolean = true) = IgnoredFile(fileKey, title, artist, durationMs, System.currentTimeMillis(), keepOut)
+
+    /** O que o usuário retirou e não volta nas buscas. Os áudios do WhatsApp saíram por conta do app e nunca são buscados. */
+    val removedFiles = dao.observeRemoved().map { files -> files.filterNot { isWhatsAppAudio(it.fileKey) } }
+
+    /** Desfaz a retirada. Devolve quantas voltaram; as outras já não estão no aparelho ou foram escolhidas de outro lugar. */
+    suspend fun bringBack(files: List<IgnoredFile>): Int {
+        val keys = files.mapTo(HashSet()) { it.fileKey }
+        val found = withContext(Dispatchers.IO) { runCatching { queryDevice() }.getOrDefault(emptyList()) }.filter { it.key in keys }.distinctBy { it.key }
+        keys.forEach { dao.stopIgnoring(it) }
+        val result = importAll(found.map { it.uri }, fromPicker = false, bringBack = true)
+        refreshAvailability()
+        return result.added
     }
 
     /**
@@ -330,11 +378,12 @@ class MusicRepository(
         _missing.value = dao.allSongs().filterNot { isReadable(it.uri) }.mapTo(HashSet()) { it.id }
     }
 
-    /** Tira da biblioteca. O arquivo original do usuário nunca é apagado. */
-    suspend fun removeSongs(songs: List<Song>) = withContext(Dispatchers.IO) {
-        val gone = _missing.value
-        // As que sumiram do aparelho podem voltar sozinhas se o arquivo reaparecer.
-        dao.ignore(songs.filterNot { it.id in gone || it.isOnlyCopy }.map { IgnoredFile(it.fileKey) })
+    /**
+     * Tira da biblioteca. O arquivo original do usuário nunca é apagado. Com [keepOut], elas não voltam nas buscas,
+     * nem se o arquivo que sumiu reaparecer.
+     */
+    suspend fun removeSongs(songs: List<Song>, keepOut: Boolean = true) = withContext(Dispatchers.IO) {
+        dao.ignore(songs.filterNot { it.isOnlyCopy }.map { it.asRemoved(keepOut) })
         songs.forEach { song ->
             dao.deleteSong(song.id)
             val uri = song.uri.toUri()
@@ -345,7 +394,7 @@ class MusicRepository(
             }
             song.artworkPath?.let { if (dao.countArtworkUses(it) == 0) File(it).delete() }
         }
-        _missing.value = gone - songs.map { it.id }.toSet()
+        _missing.value -= songs.map { it.id }.toSet()
     }
 
     // ---- Playlists ----------------------------------------------------------------------------

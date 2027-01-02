@@ -205,6 +205,7 @@ fun PlayerScreen(
     var showLyrics by rememberSaveable { mutableStateOf(false) }
     // Com outro título ou artista, a letra é outra.
     var lyrics by remember(song.id, song.title, song.artist) { mutableStateOf<Result<Lyrics?>?>(null) }
+    var translation by remember(song.id, song.title, song.artist) { mutableStateOf<LyricsTranslation?>(null) }
     var lyricsAttempt by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     val wantLyrics = liveLyrics || showLyrics
@@ -216,12 +217,18 @@ fun PlayerScreen(
     val waiting = lyrics?.getOrNull()
     LaunchedEffect(song.fileKey, waiting?.text, waiting?.synced) { if (waiting != null) links.timing?.start(song, waiting, allowDownload = false) }
     LaunchedEffect(timing) { if (timing == TimingState.Done && lyrics?.getOrNull()?.synced.isNullOrEmpty()) findLyrics(song).let { if (it.isSuccess) lyrics = it } }
+    // Sem letra: o app continua procurando ou escreve uma, e ela aparece sozinha.
+    val finder = links.lyricsFinder
+    val missing = lyrics?.let { it.isSuccess && it.getOrNull() == null } == true
+    val work = finder?.state?.collectAsStateWithLifecycle()?.value
+    LaunchedEffect(song.fileKey, missing) { if (missing) finder?.want(song) }
+    LaunchedEffect(finder, song.id, song.title, song.artist) { finder?.changed?.collect { if (it == song.fileKey) findLyrics(song).let { new -> if (new.isSuccess) { translation = null; lyrics = new } } } }
+    val ai = if (missing && work != null) writerText(song, work) else null
     val synced = lyrics?.getOrNull()?.synced
     val lines = remember(synced) { parseLrc(synced.orEmpty()) }
     // Em uma música cortada, a posição do player começa no corte; os versos contam desde o início do arquivo.
     val shift = (lyrics?.getOrNull()?.offsetMs ?: 0) - song.trimStartMs
     val currentLine = rememberCurrentLine(player, state, lines, shift)
-    var translation by remember(song.id, song.title, song.artist) { mutableStateOf<LyricsTranslation?>(null) }
     // Só o toque em "Baixar" permite usar a internet para o tradutor, e só para esta música.
     var download by remember(song.id) { mutableIntStateOf(0) }
     val found = lyrics?.getOrNull()
@@ -250,7 +257,7 @@ fun PlayerScreen(
         }
     }
     @Composable fun Cards(visible: Boolean) = Column(Modifier.widthIn(max = 520.dp).padding(horizontal = 16.dp).padding(top = 16.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        LyricsCard(lyrics, wantLyrics, lines, currentLine, verses) { showLyrics = true }
+        LyricsCard(lyrics, wantLyrics, lines, currentLine, verses, ai) { showLyrics = true }
         SongCards(song, links, visible)
     }
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
@@ -301,7 +308,7 @@ fun PlayerScreen(
         BackHandler { showLyrics = false }
         LyricsScreen(
             song, lyrics, lines, currentLine, shift, state, player, translate, if (translate) translation else null, onTranslate, { download++ },
-            timing, { waiting?.let { links.timing?.start(song, it, allowDownload = true) } }, { links.timing?.cancel(song.fileKey) }, karaoke, say,
+            timing, { waiting?.let { links.timing?.start(song, it, allowDownload = true) } }, { links.timing?.cancel(song.fileKey) }, karaoke, say, ai = ai,
             onOffset = { ms -> lyrics = lyrics?.map { it?.copy(offsetMs = ms) }; onLyricsOffset(song, ms) },
             onWrite = { text ->
                 scope.launch {

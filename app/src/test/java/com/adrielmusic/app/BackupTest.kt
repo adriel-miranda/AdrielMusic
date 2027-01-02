@@ -48,7 +48,7 @@ class BackupTest {
         db.dao().insertListEntries(listOf(ListEntry(p, 0, "b", "Lia", 0, songId = b), ListEntry(p, 1, "Falta", "Beto", 0)))
         db.dao().saveListen(Listen(1000, "a|1", "Maré", "Lia", art.path, 40_000))
         db.dao().saveLyrics(Lyrics("a|1", "oi", "[00:01.00]oi", 500, "hi"))
-        db.dao().ignore(listOf(IgnoredFile("x|9")))
+        db.dao().ignore(listOf(IgnoredFile("x|9", "X", "Lia", 9, 5)))
         db to inside
     }
 
@@ -83,6 +83,7 @@ class BackupTest {
         assertEquals(com.adrielmusic.app.data.Lyrics.OWN, new.dao().lyrics("own|1")!!.rule)
         assertEquals(1, new.dao().allListens().size)
         assertEquals(listOf("x|9"), new.dao().ignoredKeys())
+        assertEquals(listOf(IgnoredFile("x|9", "X", "Lia", 9, 5)), new.dao().ignoredFiles())
         assertEquals(600, read.settings.getInt("monthGoal"))
         // Restaurar de novo não duplica nada.
         new.dao().restore(read(bytes, skip = setOf("download|b")).data)

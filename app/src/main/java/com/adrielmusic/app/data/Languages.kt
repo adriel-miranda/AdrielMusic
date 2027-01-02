@@ -52,6 +52,16 @@ fun languageTag(tag: String?): String = when (val base = tag.orEmpty().substring
     else -> base
 }
 
+/** Gêneros cantados em português: sem letra e sem outra pista, já dizem o idioma. */
+private val sungInPortuguese = setOf("Sertanejo", "Forró", "Piseiro", "Pagode", "Samba", "MPB", "Axé", "Rock nacional", "Brasileira", ANIME_RAP)
+internal fun languageByGenre(genre: String) = if (genre in sungInPortuguese) "pt" else ""
+
+/** Um título quase todo em japonês ou coreano dispensa a letra. "Rap do Naruto (ナルト)" não. */
+internal fun languageOfTitle(title: String): String {
+    val own = title.count { it in '\u3041'..'\u30FA' || it in '\u4E00'..'\u9FFF' || it in '\uAC00'..'\uD7A3' }
+    return if (own >= 2 && own * 3 >= title.count { it.isLetter() } * 2) languageByScript(title) else ""
+}
+
 /** Japonês e coreano têm escrita própria: dá para saber mesmo quando o refrão é em inglês. */
 fun languageByScript(text: String): String {
     val letters = text.count { it.isLetter() }

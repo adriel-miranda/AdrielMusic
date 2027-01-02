@@ -3,7 +3,10 @@ package com.adrielmusic.app.data
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -13,11 +16,14 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.Closeable
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 
 /** Quantas músicas receberam gênero e quantas ficaram sem, porque o acervo não informa. */
 data class GenreResult(val found: Int, val unknown: Int, /** As que ainda esperam uma resposta da internet. */ val waiting: Int = 0, /** As que a IA ouviu e classificou. */ val guessed: Int = 0)
@@ -79,6 +85,8 @@ class GenreFinder(
     /** Para cada artista, os gêneros marcados no primeiro dos nomes dele que o acervo conhece, ou nada. Lança [IOException] sem resposta. */
     private val searchArtists: suspend (List<List<String>>) -> List<List<Pair<String, Int>>>, private val canSearch: () -> Boolean,
     private val canListen: () -> Boolean = { false }, private val openListener: () -> GenreListener = { error("Sem IA") },
+    /** O gênero das músicas de um artista que o acervo principal não conhece, procurado em outro. Lança [IOException] sem resposta. */
+    private val searchElsewhere: suspend (List<Song>) -> String = { "" },
     private val pause: suspend (Long) -> Unit = { delay(it) },
 ) {
     private val running = Mutex()
@@ -212,11 +220,12 @@ class GenreFinder(
         val known = songs.filter { it.genre.isNotEmpty() && (it.genreHint == GenreHint.NONE || it.genreHint == GenreHint.RECHECK) }.groupBy(::keyOf)
         val unsettled = songs.filter { (it.genre.isEmpty() || it.genreHint != GenreHint.NONE) && it.genreState != GenreState.CHOSEN }.groupBy(::keyOf)
         val toSearch = mutableListOf<List<Song>>()
+        var nameless = emptyList<Song>()
         // O que dá para saber no próprio celular vem antes, para não esperar pela internet.
         for ((key, list) in unsettled) {
             val searching = list.filter { it.genreState == GenreState.SEARCH }
             val same = known[key]
-            if (key.isEmpty()) { set(searching) { if (isOpen(it)) "" else it.genre }; continue }
+            if (key.isEmpty()) { nameless = searching; continue }
             if (same == null) { toSearch += searching; continue }
             val usual = artistWide(usualGenre(same))
             fun fits(song: Song) = if (isOpen(song) || refines(usual, song.genre)) usual else song.genre
@@ -240,16 +249,39 @@ class GenreFinder(
                 .sortedWith(compareByDescending<List<Song>> { list -> list.any { it.genre.isEmpty() } }.thenByDescending { it.size }).chunked(TOGETHER),
         )
         var failures = 0
+        /** O que o outro acervo já respondeu, pelo artista. */
+        val elsewhere = ConcurrentHashMap<String, String>()
+        // Sem artista, só o título pode dizer alguma coisa.
+        if (nameless.isNotEmpty()) {
+            val answers = if (!canSearch()) emptyMap() else together(nameless) { song -> if (isOpen(song)) searchElsewhere(listOf(song)) else song.genre }
+            set(nameless.filter { answers[it] != null || !canSearch() }) { answers[it] ?: if (isOpen(it)) "" else it.genre }
+            nameless.filter { canSearch() && answers[it] == null }.mapTo(pending) { it.id }
+        }
         // As que não têm o que procurar na internet já podem ser ouvidas.
         toHear.trySend(Unit)
         while (queue.isNotEmpty() && canSearch()) {
             val artists = queue.removeFirst()
             try {
                 val genres = searchArtists(artists.map { searchNames(artistOf(it[0])) })
+                // Em um pedido com vários artistas pode faltar algum: esse é procurado sozinho. Enquanto espera a vez, o outro acervo já responde.
+                val missing = artists.zip(genres).filter { it.second.isEmpty() && artists.size > 1 }.map { it.first }
+                val open = missing.filter { it.any(::isOpen) }
+                val quick = together(open) { list -> searchElsewhere(list).also { elsewhere[keyOf(list[0])] = it } }
+                missing.forEach { list ->
+                    val genre = artistWide(quick[list].orEmpty())
+                    if (genre.isEmpty()) { queue.addLast(listOf(list)); return@forEach }
+                    val now = list.filter(::isOpen)
+                    now.chunked(500).forEach { part -> dao.foundGenre(part.map { it.id }, genre, GenreState.SEARCH, GenreHint.RECHECK) }
+                    found += now.size
+                    queue.addLast(listOf(list.map { if (isOpen(it)) it.copy(genre = genre, genreHint = GenreHint.RECHECK) else it }))
+                }
                 artists.zip(genres).forEach { (list, votes) ->
-                    // Em um pedido com vários artistas pode faltar algum: esse é procurado sozinho.
-                    if (votes.isEmpty() && artists.size > 1) queue.addLast(listOf(list))
-                    else artistWide(mostVoted(votes)).let { top -> set(list) { if (isOpen(it)) top else betterGenre(it.genre, votes) } }
+                    if (votes.isEmpty() && artists.size > 1) return@forEach
+                    if (votes.isEmpty() && list.any(::isOpen)) {
+                        val key = keyOf(list[0])
+                        val genre = elsewhere[key] ?: searchElsewhere(list).also { elsewhere[key] = it }
+                        artistWide(genre).let { top -> set(list) { if (isOpen(it)) top else it.genre } }
+                    } else artistWide(mostVoted(votes)).let { top -> set(list) { if (isOpen(it)) top else betterGenre(it.genre, votes) } }
                 }
                 failures = 0
                 toHear.trySend(Unit)
@@ -263,7 +295,13 @@ class GenreFinder(
         val left = queue.flatten().flatten()
         left.mapTo(pending) { it.id }
         // As que já têm um gênero são conferidas em silêncio.
-        return GenreResult(found, unknown, if (canSearch()) left.count { it.genre.isEmpty() } else 0)
+        return GenreResult(found, unknown, if (canSearch()) pending.size.coerceAtMost(left.count { it.genre.isEmpty() } + nameless.count { it.id in pending }) else 0)
+    }
+
+    /** Alguns pedidos ao mesmo tempo. O que falhou fica de fora da resposta. */
+    private suspend fun <T> together(items: List<T>, ask: suspend (T) -> String): Map<T, String> = coroutineScope {
+        val places = Semaphore(4)
+        items.map { item -> async { places.withPermit { try { item to ask(item) } catch (_: IOException) { null } } } }.awaitAll().filterNotNull().toMap()
     }
 
     private companion object {

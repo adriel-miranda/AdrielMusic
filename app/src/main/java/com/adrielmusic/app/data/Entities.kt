@@ -70,9 +70,16 @@ data class Playlist(
 )
 data class PlaylistSong(val playlistId: Long, val songId: Long, val position: Int)
 
-/** Arquivos que o usuário tirou da biblioteca e a busca automática não deve trazer de volta. */
+/**
+ * Arquivos que o usuário tirou da biblioteca. Com [keepOut], nenhuma busca os traz de volta; sem ele, só a automática os ignora
+ * (biblioteca esvaziada). O nome, o artista e a duração reconhecem outra cópia da mesma gravação; antes da 2.19 não eram guardados.
+ */
 @Entity(tableName = "ignored_files")
-data class IgnoredFile(@PrimaryKey val fileKey: String)
+data class IgnoredFile(
+    @PrimaryKey val fileKey: String, val title: String = "", val artist: String = "", val durationMs: Long = 0, val removedAt: Long = 0, val keepOut: Boolean = true,
+) {
+    val displayTitle get() = title.ifBlank { fileKey.substringBeforeLast('|') }
+}
 
 data class PlaylistSummary(
     val id: Long, val name: String, val songCount: Int, val durationMs: Long, val coverPath: String?, val songArtworkPath: String?,

@@ -141,7 +141,7 @@ class OwnLyricsTest {
         }
         wait("Mostrar letra")
         rule.onNodeWithText("Mostrar letra").performScrollTo().performClick()
-        wait("Procurar na internet")
+        wait("Procurar em outros sites")
         shot("sem-letra")
         rule.onNodeWithText("Colar letra").performClick()
         wait("Um verso por linha")
@@ -165,7 +165,7 @@ class OwnLyricsTest {
 
         rule.onNodeWithText("Corrigir ou trocar a letra").performScrollTo().performClick()
         rule.onNodeWithText("Apagar letra").performClick()
-        wait("Procurar na internet")
+        wait("Procurar em outros sites")
         assertNull(runBlocking { db.dao().lyrics("1") })
     }
 }

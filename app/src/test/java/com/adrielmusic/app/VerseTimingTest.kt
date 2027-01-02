@@ -122,10 +122,10 @@ class VerseTimingTest {
         MockWebServer().use { server ->
             repeat(2) { server.enqueue(MockResponse().setBody(Buffer().write(body))) }
             val packs = SpeechPacks(RuntimeEnvironment.getApplication(), server.url("/m").toString())
-            assertTrue(runCatching { packs.download(SpeechPack.PORTUGUESE, "0") {} }.isFailure)
+            assertTrue(runCatching { packs.download(SpeechPack.PORTUGUESE, "0", body.size.toLong()) {} }.isFailure)
             assertFalse(packs.has(SpeechPack.PORTUGUESE))
             assertEquals(0L, packs.bytes())
-            packs.download(SpeechPack.PORTUGUESE, sha) {}
+            packs.download(SpeechPack.PORTUGUESE, sha, body.size.toLong()) {}
             assertTrue(packs.has(SpeechPack.PORTUGUESE))
             assertEquals("modelo", packs.model(SpeechPack.PORTUGUESE).readText())
             assertEquals(9L, packs.bytes())

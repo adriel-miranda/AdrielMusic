@@ -14,6 +14,7 @@ import android.os.Build
 import com.adrielmusic.app.share.ShareContent
 import com.adrielmusic.app.share.SongShare
 import com.adrielmusic.app.ui.screens.DuplicatesScreen
+import com.adrielmusic.app.ui.screens.RemovedScreen
 import androidx.compose.material3.AlertDialog
 import android.net.Uri
 import androidx.activity.compose.BackHandler
@@ -147,6 +148,7 @@ fun AppRoot(
     val waiting by vm.missingEntries.collectAsStateWithLifecycle()
     val importActions = rememberImportActions(vm) { listToCreate = it }
 
+    val removedFiles by vm.removedFiles.collectAsStateWithLifecycle()
     var showImport by remember { mutableStateOf(false) }
     var spotifyAddress by rememberSaveable { mutableStateOf<String?>(null) }
     val readingSpotify by vm.readingSpotify.collectAsStateWithLifecycle()
@@ -278,8 +280,8 @@ fun AppRoot(
                 composable("settings") {
                     SettingsScreen(
                         settings, library.songs.size, library.songs.count { it.isOnlyCopy }, vm::updateSettings, importActions.pickFiles,
-                        importActions.scanDevice, { vm.findMissing { missing = it } }, { vm.removeSongs(library.songs) }, vm::clearListening,
-                        { showEqualizer = true }, { nav.navigate("duplicates") }, { nav.navigate("backup") }, { showTv = true }, computersOn, { nav.navigate("computer") }, karaokeReady.size, karaokeReady.values.sum(), vm.karaoke::deleteAll, speechBytes, vm.verseTiming::deletePacks, { vm.say("Este celular não permite janelas sobre outros apps.") }, nav::navigateUp,
+                        importActions.scanDevice, { vm.findMissing { missing = it } }, { vm.clearLibrary(library.songs) }, vm::clearListening,
+                        { showEqualizer = true }, { nav.navigate("duplicates") }, removedFiles.size, { nav.navigate("removed") }, { nav.navigate("backup") }, { showTv = true }, computersOn, { nav.navigate("computer") }, karaokeReady.size, karaokeReady.values.sum(), vm.karaoke::deleteAll, speechBytes, vm.verseTiming::deletePacks, { vm.say("Este celular não permite janelas sobre outros apps.") }, nav::navigateUp,
                     )
                 }
                 composable("backup") {
@@ -299,8 +301,9 @@ fun AppRoot(
                     }
                 }
                 composable("duplicates") {
-                    DuplicatesScreen(library.songs, missingIds, nav::navigateUp, { vm.playAll(listOf(it), false) }, vm::keepOnly)
+                    DuplicatesScreen(library.songs, missingIds, nav::navigateUp, { vm.playAll(listOf(it), false) }, vm::keepOnly, vm::findArtist)
                 }
+                composable("removed") { RemovedScreen(removedFiles, nav::navigateUp, vm::bringBack) }
                 composable("search") {
                     SearchScreen(library, actions(), nav::navigateUp, { openArtist(it.name) }, { openAlbum(it.key) }, { openGenre(it.name) }, { openLanguage(it.tag) }, ::openOnline, ::openWeb, { spotifyAddress = it })
                 }
@@ -426,7 +429,7 @@ fun AppRoot(
                     settings.translateLyrics, { on -> vm.updateSettings { it.copy(translateLyrics = on) } }, vm::translateLyrics, ::share, { sharing = it }, vm.karaoke, vm::say,
                     PlayerLinks(
                         library, vm::artistPage, vm::artistPhoto, { name -> setShowPlayer(false); openArtist(name) }, { key -> setShowPlayer(false); openAlbum(key) },
-                        { name -> setShowPlayer(false); openGenre(name) }, { tag -> setShowPlayer(false); openLanguage(tag) }, { showTv = true }, vm.verseTiming, vm::writeLyrics, vm::deleteLyrics,
+                        { name -> setShowPlayer(false); openGenre(name) }, { tag -> setShowPlayer(false); openLanguage(tag) }, { showTv = true }, vm.verseTiming, vm::writeLyrics, vm::deleteLyrics, vm.lyricsFinder,
                     ),
                 )
             } }
@@ -486,7 +489,7 @@ fun AppRoot(
     unavailable?.let { song ->
         ConfirmDialog(
             "Arquivo não encontrado",
-            "“${song.title}” foi apagada, movida ou está em um cartão de memória removido. Se o arquivo voltar, ela toca normalmente.",
+            "“${song.title}” foi apagada, movida ou está em um cartão de memória removido. Se o arquivo voltar, ela toca normalmente; se você remover, ela não volta nas buscas.",
             "Remover da biblioteca", { unavailable = null },
         ) { vm.removeSongs(listOf(song)) }
     }
@@ -499,14 +502,14 @@ fun AppRoot(
         ConfirmDialog(
             "Remover da biblioteca?",
             if (songs.first().isOnlyCopy) "“${songs.first().title}” foi baixada por dentro do app e será apagada de vez."
-            else "“${songs.first().title}” sai do app e das playlists. O arquivo original não é apagado do celular.",
+            else "“${songs.first().title}” sai do app e das playlists e não volta nas próximas buscas. O arquivo original não é apagado do celular. Para desfazer: Configurações > Músicas retiradas.",
             "Remover", { removing = null },
         ) { vm.removeSongs(songs) }
     }
     missing?.let { songs ->
         ConfirmDialog(
             "${songCount(songs.size)} sem arquivo",
-            "O arquivo foi apagado, movido ou está em um cartão de memória removido. Se for o cartão, coloque-o de volta em vez de remover.\n\n" +
+            "O arquivo foi apagado, movido ou está em um cartão de memória removido. Se for o cartão, coloque-o de volta em vez de remover: as removidas não voltam nas buscas.\n\n" +
                 songs.take(5).joinToString("\n") { "• ${it.title}" } + if (songs.size > 5) "\n• e mais ${songs.size - 5}" else "",
             "Remover da biblioteca", { missing = null },
         ) { vm.removeSongs(songs) }

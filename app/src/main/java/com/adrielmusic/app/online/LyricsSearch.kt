@@ -34,6 +34,17 @@ object LyricsSearch {
         exact ?: pickLyrics(ask(TitleKey(title).display, null), title, artist, durationMs, nearArtist = true)
     }
 
+    /** O arquivo não diz quem canta: só o título inteiro e a duração, juntos, mostram que é a mesma música. */
+    suspend fun findByTitle(title: String, durationMs: Long): FoundLyrics? = withContext(Dispatchers.IO) {
+        if (' ' !in TitleKey(title).name) null else pickByTitle(ask(TitleKey(title).display, null), title, durationMs)
+    }
+
+    /** A letra pelo nome que a música tem nas lojas; a gravação já foi reconhecida por quem chama. */
+    suspend fun findOfficial(title: String, artist: String, durationMs: Long): FoundLyrics? = withContext(Dispatchers.IO) {
+        val json = ask(TitleKey(title).display, artist)
+        pickLyrics(json, title, artist, durationMs) ?: pickOtherTake(json, title, artist, durationMs)
+    }
+
     private fun ask(title: String, artist: String?): String {
         val c = URL("https://lrclib.net/api/search?track_name=${Uri.encode(title)}${artist?.let { "&artist_name=" + Uri.encode(it) }.orEmpty()}").openConnection() as HttpURLConnection
         try {
@@ -50,6 +61,21 @@ object LyricsSearch {
 
 /** Letra simples e, quando existe, a versão com o tempo de cada verso (formato LRC). */
 data class FoundLyrics(val text: String, val synced: String?)
+
+internal fun pickByTitle(json: String, title: String, durationMs: Long): FoundLyrics? {
+    val wanted = TitleKey(title)
+    if (durationMs <= 0 || ' ' !in wanted.name) return null
+    val rows = JSONArray(json)
+    fun JSONObject.string(key: String) = if (isNull(key)) "" else optString(key).trim()
+    val same = (0 until rows.length()).mapNotNull { rows.optJSONObject(it) }.filter { row ->
+        val name = TitleKey(row.string("trackName"))
+        name.name == wanted.name && name.version == wanted.version && abs(row.optDouble("duration", 0.0) * 1000 - durationMs) <= 1_500 && row.string("plainLyrics").isNotEmpty()
+    }
+    // Dois artistas com o mesmo título e a mesma duração: não dá para saber qual é.
+    if (same.map { comparable(it.string("artistName")) }.distinct().let { names -> names.any { a -> names.any { b -> a != b && !sharesName(a, b) } } }) return null
+    val best = same.sortedBy { parseLrc(it.string("syncedLyrics")).size <= 1 }.firstOrNull() ?: return null
+    return FoundLyrics(best.string("plainLyrics"), best.string("syncedLyrics").takeIf { parseLrc(it).size > 1 }?.let { withoutCredits(it, title, best.string("artistName")) })
+}
 
 private val quoted = Regex("[「『“\"]([^「『“\"」』”]+)[」』”\"]")
 private val divider = Regex("[|｜:：()（）\\[\\]【】〈〉《》「」『』\"“”]|\\s[-–—/／]\\s")
@@ -181,6 +207,25 @@ internal fun pickLyrics(json: String, title: String, artist: String, durationMs:
     val plain = (synced?.takeIf { it.string("plainLyrics").isNotEmpty() } ?: same.firstOrNull { it.first.string("plainLyrics").isNotEmpty() }?.first)?.string("plainLyrics")
     val timed = synced?.string("syncedLyrics")?.let { withoutCredits(it, title, artist) }
     return if (plain == null && timed == null) null else FoundLyrics(plain ?: parseLrc(timed!!).joinToString("\n") { it.text }, timed)
+}
+
+/**
+ * A mesma música em outra gravação, ao vivo ou de estúdio: os versos são os mesmos, mas o tempo deles só vale quando a
+ * duração também é a mesma.
+ */
+internal fun pickOtherTake(json: String, title: String, artist: String, durationMs: Long): FoundLyrics? {
+    val takes = setOf("live", "acoustic")
+    val wanted = TitleKey(title)
+    val by = comparable(artist)
+    if (!takes.containsAll(wanted.version)) return null
+    val rows = JSONArray(json)
+    fun JSONObject.string(key: String) = if (isNull(key)) "" else optString(key).trim()
+    val (row, gap) = (0 until rows.length()).mapNotNull { rows.optJSONObject(it) }.filter { row ->
+        val key = TitleKey(row.string("trackName"))
+        key.name == wanted.name && takes.containsAll(key.version) && sharesName(comparable(row.string("artistName")), by) && row.string("plainLyrics").isNotEmpty()
+    }.map { it to abs(it.optDouble("duration", 0.0) * 1000 - durationMs) }.minByOrNull { it.second } ?: return null
+    val timed = row.string("syncedLyrics").takeIf { gap <= 1_500 && parseLrc(it).size > 1 }
+    return FoundLyrics(row.string("plainLyrics"), timed?.let { withoutCredits(it, title, artist) })
 }
 
 /** Uma letra trocada, a mais ou a menos; duas, nos nomes compridos. */

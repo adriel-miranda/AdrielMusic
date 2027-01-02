@@ -280,6 +280,43 @@ class GenreTest {
         db.close()
     }
 
+    @Test fun `quem o MusicBrainz nao conhece e procurado na Deezer`() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext<Context>(), MusicDatabase::class.java).allowMainThreadQueries().build()
+        val dao = db.dao()
+        for (n in 1..5) dao.insertSong(song("m$n", "Artista $n", state = GenreState.SEARCH))
+        dao.insertSong(song("sem dono", "", state = GenreState.SEARCH)); dao.insertSong(song("perdida", "", state = GenreState.SEARCH))
+        val elsewhere = java.util.Collections.synchronizedList(mutableListOf<String>())
+        var down = true
+        val finder = GenreFinder(dao, { "" }, { it.map { names -> if (names[0] == "Artista 1") tags("Jazz") else if (names[0] == "Artista 2" && it.size == 1) listOf("Sertanejo" to 9) else emptyList() } }, { true },
+            searchElsewhere = { list -> elsewhere += list[0].title; if (down && list[0].title == "m5") throw IOException(); mapOf("m2" to "Brasileira", "m3" to "Rap", "sem dono" to "Pop", "m5" to "Soul")[list[0].title].orEmpty() }) {}
+        finder.run()
+        down = false; finder.run()
+        // O acervo principal refina a resposta do outro; quem nenhum dos dois conhece fica sem gênero.
+        assertEquals(mapOf("m1" to "Jazz", "m2" to "Sertanejo", "m3" to "Rap", "m4" to "", "m5" to "Soul", "sem dono" to "Pop", "perdida" to ""), dao.allSongs().associate { it.title to it.genre })
+        assertEquals(0, dao.observeWithoutGenreCheck().first())
+        assertEquals(1, elsewhere.count { it == "m3" })
+        db.close()
+    }
+
+    @Test fun `genero pelo album na Deezer, e pelos parecidos quando ela so diz a regiao`() = runBlocking {
+        fun pages(genre: String) = { address: String ->
+            when {
+                "/search?" in address -> """{"data":[{"title":"Outra","duration":200,"artist":{"id":9,"name":"Lia"},"album":{"id":1}},{"title":"Noite Clara (Ao Vivo)","duration":200,"artist":{"id":7,"name":"Lia & Rui"},"album":{"id":2}}]}"""
+                "/album/2" in address -> """{"genres":{"data":[{"name":"$genre"}]}}"""
+                "/artist/7/related" in address -> """{"data":[{"name":"A"},{"name":"B"},{"name":"C"}]}"""
+                "/search/artist" in address -> """{"data":[]}"""
+                else -> error(address)
+            }
+        }
+        val asked = mutableListOf<List<String>>()
+        suspend fun genre(name: String, title: String = "Noite Clara", artist: String = "Lia & Rui") = com.adrielmusic.app.online.DeezerGenres({ it.also { asked += it.flatten() }.map { n -> if (n[0] == "C") tags("Pop") else listOf("Sertanejo" to 3) } }, pages(name)).of(listOf(song(title, artist).copy(durationMs = 200_000)))
+        assertEquals("Rap", genre("Rap/Hip Hop")); assertEquals("Soul", genre("Soul & Funk")); assertEquals("Trilha sonora", genre("Films/Games"))
+        assertEquals(0, asked.size)
+        assertEquals("Sertanejo", genre("Brazilian Music")); assertEquals(listOf("A", "B", "C"), asked.single())
+        // Outro artista com o mesmo título não serve; sem artista, valem o título e o tempo.
+        assertEquals("", genre("Pop", artist = "Zeca")); assertEquals("Pop", genre("Pop", artist = "")); assertEquals("", genre("Pop", title = "Sumida"))
+    }
+
     @Test fun `editar e restaurar respeitam a escolha`() {
         val found = song("a", "Lia", "Pop", GenreState.AUTO)
         assertEquals("Rock" to GenreState.CHOSEN, found.withGenre("Rock", found).let { it.genre to it.genreState })

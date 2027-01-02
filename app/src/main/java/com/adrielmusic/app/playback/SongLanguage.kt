@@ -27,23 +27,39 @@ import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
 
+/** Baixa, para o som e a tela virem antes, mas um degrau acima da que prende o trabalho aos núcleos mais lentos do aparelho. */
+internal const val LOW_PRIORITY = Process.THREAD_PRIORITY_BACKGROUND + Process.THREAD_PRIORITY_MORE_FAVORABLE
+
 /**
  * Ouve trechos da música, no próprio celular, e diz em que idioma ela é cantada. Usa a parte do Whisper "base" (OpenAI, licença MIT)
  * que reconhece idiomas: do modelo inteiro ficaram o ouvido e só as notas dos 99 idiomas e a de "ninguém está falando".
  */
 class SongLanguage(private val context: Context) : LanguageListener {
     // Uma linha só, com prioridade baixa, que as da rede herdam: o som e a tela vêm antes.
-    private val worker = Executors.newSingleThreadExecutor { work -> Thread({ Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND); work.run() }, "idioma") }.asCoroutineDispatcher()
+    private val worker = Executors.newSingleThreadExecutor { work -> Thread({ Process.setThreadPriority(LOW_PRIORITY); work.run() }, "idioma") }.asCoroutineDispatcher()
     private val environment = OrtEnvironment.getEnvironment()
     private var session: OrtSession? = null
     private var separation: SeparationModel? = null
 
-    override suspend fun languageOf(song: Song): String = withContext(worker) {
+    override suspend fun languageOf(song: Song, expected: String): String = withContext(worker) {
         val network = session ?: open().also { session = it }
+        val short = song.durationMs < SHORT_MS
+        fun windowsOf(round: List<Double>) = if (short) listOf(0L to PART_US) else round.map { at -> (song.durationMs * 1000 * at).toLong().let { it to it + PART_US } }
+        // Separar a voz é o que mais demora. Quando a música inteira já diz o idioma com folga, não é preciso.
+        if (!short) {
+            val whole = ArrayList<FloatArray>()
+            for (window in windowsOf(ROUNDS[0])) {
+                ensureActive()
+                var part: Part? = null
+                readPcm(context, song, listOf(window), onPart = { part = Part(null) }) { rate, channels, next, samples -> part!!.add(rate, channels, next, samples) }
+                part?.finish()?.let { (music, _) -> whole += scores(network, music) }
+            }
+            quick(whole).let { if (it.isNotEmpty()) return@withContext it }
+        }
         val separator = separation ?: SeparationModel(context).also { separation = it }
         val heard = ArrayList<Excerpt>()
         for (round in ROUNDS) {
-            val windows = if (song.durationMs < SHORT_MS) listOf(0L to PART_US) else round.map { at -> (song.durationMs * 1000 * at).toLong().let { it to it + PART_US } }
+            val windows = windowsOf(round)
             var part: Part? = null
             fun close() { part?.let { p -> p.finish()?.let { (music, voice) -> heard += Excerpt(scores(network, music), scores(network, voice), loudness(voice) / (loudness(music) + 1e-6f)) } } }
             for (window in windows) {
@@ -51,8 +67,8 @@ class SongLanguage(private val context: Context) : LanguageListener {
                 readPcm(context, song, listOf(window), onPart = { part = Part(separator) }) { rate, channels, next, samples -> part!!.add(rate, channels, next, samples) }
                 close()
             }
-            val last = round === ROUNDS.last() || song.durationMs < SHORT_MS
-            decide(heard, last).let { if (it.isNotEmpty() || last) return@withContext it }
+            val last = round === ROUNDS.last() || short
+            decide(heard, last, expected).let { if (it.isNotEmpty() || last) return@withContext it }
         }
         ""
     }
@@ -86,10 +102,10 @@ class SongLanguage(private val context: Context) : LanguageListener {
     }
 
     /** Um trecho de 30 segundos: a música em um canal e só a voz. */
-    private class Part(separator: SeparationModel) {
+    private class Part(separator: SeparationModel?) {
         private val music = Sound()
         private val voice = Sound()
-        private val voiceOnly = VoiceOnly(separator::mask, voice::add)
+        private val voiceOnly = separator?.let { VoiceOnly(it::mask, voice::add) }
         private var toSpeech: Resampler? = null
         private var taken = 0
 
@@ -99,13 +115,14 @@ class SongLanguage(private val context: Context) : LanguageListener {
                 val left = next().toFloat()
                 val right = if (channels > 1) next().toFloat() else left
                 repeat(channels - 2) { next() }
-                if (taken++ < rate * SECONDS) { to.add((left + right) / 2); voiceOnly.add(rate, left, right) }
+                if (taken++ < rate * SECONDS) { to.add((left + right) / 2); voiceOnly?.add(rate, left, right) }
             }
         }
 
         fun finish(): Pair<FloatArray, FloatArray>? {
-            if (!voiceOnly.finish()) return null
-            toSpeech!!.finish()
+            val to = toSpeech ?: return null
+            voiceOnly?.finish()
+            to.finish()
             return music.data to voice.data
         }
     }
@@ -121,6 +138,8 @@ class SongLanguage(private val context: Context) : LanguageListener {
 
     internal companion object {
         const val SECONDS = 30
+        /** Trechos da primeira rodada. */
+        private const val EARLY = 2
         const val MELS = 80
         const val FRAMES = 3000
         private const val WINDOW = 400
@@ -128,8 +147,8 @@ class SongLanguage(private val context: Context) : LanguageListener {
         private const val BINS = WINDOW / 2 + 1
         private const val PART_US = SECONDS * 1_000_000L
         private const val SHORT_MS = 45_000L
-        /** Onde ouvir. Os últimos quatro trechos só entram quando os primeiros não bastam. */
-        private val ROUNDS = listOf(listOf(0.12, 0.32, 0.52, 0.72), listOf(0.22, 0.42, 0.62, 0.82))
+        /** Onde ouvir. Os trechos seguintes só entram quando os anteriores não bastam. */
+        private val ROUNDS = listOf(listOf(0.12, 0.52), listOf(0.32, 0.72), listOf(0.22, 0.42, 0.62, 0.82))
 
         /** Na ordem das respostas da rede; a última, à parte, diz que ninguém está falando. */
         val LANGUAGES = ("en zh de es ru ko fr ja pt tr pl ca nl ar sv it id hi fi vi he uk el ms cs ro da hu ta no th ur hr bg lt la mi ml cy sk te fa lv bn sr az sl kn et mk br eu is hy ne mn bs kk sq sw gl mr pa " +
@@ -138,6 +157,12 @@ class SongLanguage(private val context: Context) : LanguageListener {
         private val DOUBTFUL = "la jw nn haw sn km br cy yo mi ln si sa bo tk ba tt mt fo oc eu gl su mg".split(' ').mapTo(HashSet(), LANGUAGES::indexOf)
         private const val PRESENT = 0.12f
         private const val SURE = 0.5f
+        /** Com só dois trechos ouvidos, é preciso mais folga; sem separar a voz, mais ainda. */
+        private const val SURE_EARLY = 0.7f
+        private const val SURE_QUICK = 0.8f
+        /** Basta quando é o idioma do título. */
+        private const val EXPECTED = 0.3f
+        private const val EXPECTED_LAST = 0.12f
         /** Basta quando tudo já foi ouvido e nenhum outro idioma chega perto. */
         private const val LIKELY = 0.38f
         private const val SILENT = 0.7f
@@ -153,15 +178,26 @@ class SongLanguage(private val context: Context) : LanguageListener {
         }
 
         /** O idioma, "zxx" para as instrumentais ou vazio quando não há certeza. Só quem ouviu tudo, no [last], pode dizer que não há voz. */
-        fun decide(heard: List<Excerpt>, last: Boolean): String {
+        fun decide(heard: List<Excerpt>, last: Boolean, expected: String = ""): String {
             val sung = heard.filter { it.presence >= PRESENT }
             val total = FloatArray(LANGUAGES.size)
             for (e in sung) for (part in listOf(e.music, e.voice)) shares(part, LANGUAGES.size).forEachIndexed { i, share -> total[i] += share / (2 * sung.size) }
             val (best, second) = total.indices.sortedByDescending { total[it] }
-            val clear = total[best] >= SURE || last && total[best] >= LIKELY && total[best] >= 3 * total[second]
+            // O inglês é o que a rede responde quando não entende, e os títulos em inglês são de todos: essa pista não conta.
+            if (expected.isNotEmpty() && expected != "en" && heard.size > EARLY && best !in DOUBTFUL && languageTag(LANGUAGES[best]) == expected && total[best] >= if (last) EXPECTED_LAST else EXPECTED) return expected
+            val clear = total[best] >= (if (last || heard.size > EARLY) SURE else SURE_EARLY) || last && total[best] >= LIKELY && total[best] >= 3 * total[second]
             if (clear) return if (best in DOUBTFUL) "" else languageTag(LANGUAGES[best])
             val silent = last && heard.isNotEmpty() && heard.map { it.presence }.average() < PRESENT && heard.map { shares(it.voice, LANGUAGES.size + 1).last() }.average() > SILENT
             return if (silent) INSTRUMENTAL else ""
+        }
+
+        /** O idioma que a música inteira, com os instrumentos, já mostra com folga; vazio se é preciso ouvir melhor. */
+        fun quick(parts: List<FloatArray>): String {
+            if (parts.size < EARLY) return ""
+            val total = FloatArray(LANGUAGES.size)
+            for (part in parts) shares(part, LANGUAGES.size).forEachIndexed { i, share -> total[i] += share / parts.size }
+            val best = total.indices.maxBy { total[it] }
+            return if (total[best] >= SURE_QUICK && best !in DOUBTFUL) languageTag(LANGUAGES[best]) else ""
         }
 
         /** Triângulos na escala mel de Slaney, de 0 a 8 kHz, com área igual. */

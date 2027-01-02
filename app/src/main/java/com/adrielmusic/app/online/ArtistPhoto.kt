@@ -25,7 +25,7 @@ data class ArtistPhoto(val file: File, val credit: String)
  */
 class ArtistPhotoSearch(
     private val dir: File, private val about: suspend (String, List<String>, List<String>) -> ArtistInfo?,
-    private val get: (String) -> ByteArray = ::download,
+    private val get: (String) -> ByteArray = ::downloadBytes,
 ) {
     private class Picture(val address: String, val credit: String)
 
@@ -154,7 +154,7 @@ internal fun isPhoto(file: String): Boolean {
 
 internal fun plainText(html: String) = html.replace(Regex("<[^>]*>"), "").replace("&amp;", "&").replace("&quot;", "\"").replace("&#039;", "'").replace("&nbsp;", " ").replace(Regex("\\s+"), " ").trim()
 
-private fun download(address: String): ByteArray {
+internal fun downloadBytes(address: String): ByteArray {
     val c = URL(address).openConnection() as HttpURLConnection
     try {
         c.connectTimeout = 12_000
